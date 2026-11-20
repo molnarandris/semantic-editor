@@ -108,7 +108,12 @@ pub fn chain_code(start: &CounterState) -> (String, String) {
 pub fn end_state(doc: &PagedDocument) -> Option<CounterState> {
     let label = Label::new(PicoStr::intern(END_LABEL))?;
     let content = doc.introspector().query_label(label).ok()?;
-    let Value::Array(counters) = &content.to_packed::<MetadataElem>()?.value else {
+    counter_state(&content.to_packed::<MetadataElem>()?.value)
+}
+
+/// A reported `((expr, value source), …)` array.
+fn counter_state(value: &Value) -> Option<CounterState> {
+    let Value::Array(counters) = value else {
         return None;
     };
     counters
@@ -127,12 +132,23 @@ pub fn end_state(doc: &PagedDocument) -> Option<CounterState> {
 
 /// What a label points to, as a block that defines it reports: the counter
 /// a reference to it shows (a Typst expression, as in [`CounterState`]) and
-/// its value there.
+/// its value there, and the heading counter and theorem states there
+/// (ctheorems numbers a reference from these).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LabelTarget {
     pub label: String,
     pub counter: String,
     pub value: Vec<i64>,
+    pub before: CounterState,
+}
+
+/// The heading counter and theorem states, as Typst expressions.
+fn theorem_context() -> Vec<String> {
+    let mut exprs = vec!["counter(heading)".to_string()];
+    for (key, init) in THEOREM_STATES {
+        exprs.push(format!("state({}, {init})", quoted(key)));
+    }
+    exprs
 }
 
 /// Label of the metadata that reports a block's labels.
@@ -162,9 +178,15 @@ pub fn label_report(labels: &[String]) -> String {
     \"counter(figure.where(kind: \" + repr(el.kind) + \"))\"
   }} else {{ return none }}
   if el.numbering == none {{ return none }}
-  (str(l), expr, eval(expr).at(el.location()))
+  let before = ({},).map(e => (e, repr(eval(e).at(el.location()))))
+  (str(l), expr, eval(expr).at(el.location()), before)
 }})) <{LABELS_LABEL}>]",
-        items.join(", ")
+        items.join(", "),
+        theorem_context()
+            .iter()
+            .map(|e| quoted(e))
+            .collect::<Vec<_>>()
+            .join(", ")
     )
 }
 
@@ -186,7 +208,12 @@ pub fn label_targets(doc: &PagedDocument) -> Vec<LabelTarget> {
             let Value::Array(item) = item else {
                 return None;
             };
-            let [Value::Str(label), Value::Str(counter), Value::Array(value)] = item.as_slice()
+            let [
+                Value::Str(label),
+                Value::Str(counter),
+                Value::Array(value),
+                before,
+            ] = item.as_slice()
             else {
                 return None;
             };
@@ -201,6 +228,7 @@ pub fn label_targets(doc: &PagedDocument) -> Vec<LabelTarget> {
                 label: label.to_string(),
                 counter: counter.to_string(),
                 value,
+                before: counter_state(before)?,
             })
         })
         .collect()
@@ -209,7 +237,8 @@ pub fn label_targets(doc: &PagedDocument) -> Vec<LabelTarget> {
 /// Typst code, after a block, making `target` resolvable there: an
 /// invisible `element` (a heading, equation or environment call like the
 /// one labelled) with the label, its counter set so the element gets the
-/// target's number. References in the block then render as in the full
+/// target's number (and the heading counter and theorem states as there,
+/// for ctheorems). References in the block then render as in the full
 /// document, with the header's supplements and numbering.
 pub fn ref_stub(target: &LabelTarget, element: &str) -> String {
     let mut value = target.value.clone();
@@ -218,8 +247,13 @@ pub fn ref_stub(target: &LabelTarget, element: &str) -> String {
     }
     let items: Vec<String> = value.iter().map(i64::to_string).collect();
     let comma = if items.len() == 1 { "," } else { "" };
+    let before: String = target
+        .before
+        .iter()
+        .map(|(expr, value)| format!("\n#{expr}.update({value})"))
+        .collect();
     format!(
-        "\n#{}.update(({}{comma}))\n#place(hide[{element} <{}>])",
+        "{before}\n#{}.update(({}{comma}))\n#place(hide[{element} <{}>])",
         target.counter,
         items.join(", "),
         target.label
@@ -462,6 +496,42 @@ mod tests {
         }
     }
 
+    /// A reference to a ctheorems 2.0.0 theorem in another section shows
+    /// its number: ctheorems numbers a reference from its state and the
+    /// heading counter at the stand-in, not from the figure counter.
+    #[test]
+    fn ctheorems_references_through_stand_ins() {
+        let header = "#import \"@preview/ctheorems:2.0.0\": *\n#show: thm-rules\n\
+                      #set heading(numbering: \"1.1\")\n\
+                      #let lemma = thm.with(supplement: \"Lemma\")\n";
+        let defining = "= One\n\n#lemma[A.]\n\n#lemma[B.] <b>";
+        let citing = "= Two\n\n#lemma[C.]\n\nSee @b.";
+        let mut world = BridgeWorld::new();
+        let start = initial_state(&tracked_counters(header));
+        let (prefix, suffix) = chain_code(&start);
+        let around = Around {
+            header: header.into(),
+            prefix,
+            suffix: suffix + &label_report(&["b".into()]),
+            ..Around::default()
+        };
+        let doc = compile_block(&mut world, &around, defining);
+        let targets = label_targets(&doc);
+        let (prefix, suffix) = chain_code(&end_state(&doc).unwrap());
+        let around = Around {
+            header: header.into(),
+            prefix,
+            suffix: suffix + &ref_stub(&targets[0], "#lemma[]"),
+            ..Around::default()
+        };
+        let mut text = String::new();
+        page_text(
+            &compile_block(&mut world, &around, citing).pages()[0].frame,
+            &mut text,
+        );
+        assert!(text.ends_with("See Lemma\u{a0}1.2."), "{text:?}");
+    }
+
     /// Labelled blocks report their targets; a block referencing them with
     /// stand-in targets shows the references as in the full document, and
     /// the stand-ins take no space; a missing label shows in red.
@@ -485,13 +555,14 @@ mod tests {
             };
             targets.extend(label_targets(&compile_block(&mut world, &around, snippet)));
         }
-        let want = |label: &str, counter: &str, value: &[i64]| LabelTarget {
-            label: label.into(),
-            counter: counter.into(),
-            value: value.to_vec(),
+        let want = |label: &str, counter: &str, value: &[i64]| {
+            (label.to_string(), counter.to_string(), value.to_vec())
         };
         assert_eq!(
-            targets,
+            targets
+                .iter()
+                .map(|t| (t.label.clone(), t.counter.clone(), t.value.clone()))
+                .collect::<Vec<_>>(),
             [
                 want("sec:two", "counter(heading)", &[1, 1]),
                 want("eq", "counter(math.equation)", &[3]),

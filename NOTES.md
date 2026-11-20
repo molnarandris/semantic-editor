@@ -58,6 +58,12 @@ commit messages say what changed and why).
   the package's initial value: states of one key share updates but not the
   initial value, so `state("thm").get()` hands ctheorems' update `none`.
   2.0.0's `thm-stored` (restate) holds content and functions, not passable.
+- ctheorems 2.0.0 numbers a reference from its state and the heading counter
+  at the target, not from the figure counter: a stand-in after the citing block
+  showed the next number in that block's section. Label reports carry both as
+  they are at the target (`LabelTarget::before`; the state is updated inside
+  the figure, so at its location it is the value before the step) and the
+  stand-in sets them first.
 - Counter chain (`counters.rs`, `jobs::stale_blocks_editing`): a sensitive block is
   submitted only once the previous sensitive block's end state is known; a changed
   end state ripples down one compile at a time, an unchanged one stops it. A failed

@@ -129,7 +129,8 @@ struct Cached {
 /// cached on disk by older builds are not reused. 2: generated text (an
 /// equation's number) no longer counts as the nodes after its element's start.
 /// 3: the end state's values are Typst source (theorem states chained).
-const LAYOUT_VERSION: u32 = 3;
+/// 4: label targets carry the heading counter and theorem states there.
+const LAYOUT_VERSION: u32 = 4;
 
 fn cache_key(job: &CompileJob) -> u64 {
     let mut h = DefaultHasher::new();

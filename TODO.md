@@ -31,8 +31,10 @@ From the user's list of 2026-11-15, one group at a time:
 7. ctheorems lemmas all numbered 1: its numbering state is now chained like
    counters (1.1.3 and 2.0.0): done, tested OK by the user.
 8. Chat prompt prefers ctheorems 2.0.0 (ams theme, `thm-restate`): done,
-   awaiting the user's test. Next: references with 2.0.0, then restate
-   (`thm-restate`) through the editor.
+   awaiting the user's test.
+9. @-references to ctheorems 2.0.0 theorems showed a wrong number (link
+   right): done, awaiting the user's test. Next: restate (`thm-restate`)
+   through the editor.
 
 Then the planned features:
 
