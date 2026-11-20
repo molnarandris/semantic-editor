@@ -64,6 +64,12 @@ commit messages say what changed and why).
   they are at the target (`LabelTarget::before`; the state is updated inside
   the figure, so at its location it is the value before the step) and the
   stand-in sets them first.
+- ctheorems 2.0.0 restate: `thm-restate` shows entries of the `thm-stored`
+  state, which every theorem adds to; it filters by keys (supplement, name),
+  not labels. The block gets a hidden copy of each earlier block whose args say
+  `restate: true` or `defer: true` (`jobs::copied_blocks`, the same mechanism
+  as label-named restates), each at its own start state, so the copies store
+  themselves with their numbers; ctheorems then filters as in the document.
 - Counter chain (`counters.rs`, `jobs::stale_blocks_editing`): a sensitive block is
   submitted only once the previous sensitive block's end state is known; a changed
   end state ripples down one compile at a time, an unchanged one stops it. A failed

@@ -87,7 +87,9 @@ at blocks; inner ids are regenerated on load.
     header's supplements and numbering apply; unresolvable ones show a red `@label`.
   - **Citations**: earlier citations hidden before the block, the bibliography hidden
     after it, so numbering and style are the document's.
-  - **Restated blocks** (`#restate(<lem:x>)`) get a hidden copy of what they name.
+  - **Restated blocks** (`#restate(<lem:x>)`) get a hidden copy of what they name;
+    a ctheorems `#thm-restate(…)` gets one of every earlier block marked
+    `restate: true` or `defer: true` (not `thm-display`, nor `final: true`).
 - Environments and block calls compile as one unit, so they look exactly as exported.
 - A block that fails keeps its last good render and a red dot. A code piece or call
   that fails shows its source on red instead, editable in place.

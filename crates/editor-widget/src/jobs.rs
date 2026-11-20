@@ -212,29 +212,48 @@ fn code_of(block: &BlockNode) -> Option<&str> {
     }
 }
 
-/// The blocks (index, counters at their start) labelled by the labels
-/// that the raw Typst `block` names as values: each label defined once, by
-/// another block that has been rendered.
+/// The blocks (index, counters at their start, in document order) that the
+/// raw Typst block `index` shows again, each one that has been rendered:
+/// those labelled by the labels it names as values (each defined once, by
+/// another block), and for a ctheorems `thm-restate(…)` every earlier block
+/// marked to be restated (ctheorems picks among them by its keys).
 fn copied_blocks<'a>(
-    block: &BlockNode,
+    blocks: &[BlockNode],
     index: usize,
     table: &HashMap<&str, (usize, &str, usize)>,
     submitted: &[Submitted<'a>],
 ) -> Vec<(usize, &'a CounterState)> {
-    let Block::RawTypst(source) = &block.kind else {
+    let Block::RawTypst(source) = &blocks[index].kind else {
         return vec![];
     };
-    let mut out: Vec<(usize, &CounterState)> = vec![];
+    let mut copied: Vec<usize> = vec![];
     for label in label_values_in_source(source) {
         if let Some(&(d, _, 1)) = table.get(label.as_str())
             && d != index
-            && !out.iter().any(|(e, _)| *e == d)
-            && let Some(start) = submitted.get(d).and_then(|s| s.start)
         {
-            out.push((d, start));
+            copied.push(d);
         }
     }
-    out
+    if source.contains("thm-restate(") {
+        copied.extend((0..index).filter(|&d| marked_for_restate(&blocks[d])));
+    }
+    copied.sort_unstable();
+    copied.dedup();
+    copied
+        .into_iter()
+        .filter_map(|d| Some((d, submitted.get(d)?.start?)))
+        .collect()
+}
+
+/// Whether a block is a ctheorems environment marked to be shown again by
+/// `thm-restate` (`restate: true`, or `defer: true` for a proof).
+fn marked_for_restate(block: &BlockNode) -> bool {
+    let marked = |s: &str| s.contains("restate: true") || s.contains("defer: true");
+    match &block.kind {
+        Block::Env { args, .. } => marked(args),
+        Block::RawTypst(source) => !source.contains("thm-restate(") && marked(source),
+        _ => false,
+    }
 }
 
 /// Typst code putting a hidden copy of `block` (as exported, label
@@ -669,7 +688,7 @@ pub fn stale_blocks_editing(
         // whose function looks them up with `query`): a hidden copy of each
         // first, its counters as at its own start (from its last render);
         // the block's own prefix then sets them back.
-        let copied = copied_blocks(block, index, &targets.table, submitted);
+        let copied = copied_blocks(blocks, index, &targets.table, submitted);
         let copies: String = copied
             .iter()
             .map(|&(d, start)| hidden_copy(&blocks[d], start))
@@ -1605,6 +1624,85 @@ mod tests {
         let eq = end.iter().find(|(c, _)| c == "counter(math.equation)");
         assert_eq!(eq.map(|(_, v)| v.clone()), Some("(4,)".into()), "set back");
         assert!(views[4].around.prefix.contains("#place(hide["));
+    }
+
+    /// ctheorems 2.0.0's `thm-restate` shows the theorems marked
+    /// `restate: true` before it, with their own numbers: the block gets a
+    /// hidden copy of each.
+    #[test]
+    fn ctheorems_restate_shows_the_marked_theorems() {
+        let header = r#"#import "@preview/ctheorems:2.0.0": *
+#import thm-themes.ams: *
+#import thm-state: thm-restate
+#show: thm-rules
+#set heading(numbering: "1.1")"#;
+        let mut d = Document::empty();
+        let lemma = |d: &mut Document, text: &str, args: &str| {
+            let t = d.text(text);
+            let p = d.paragraph(vec![t]);
+            let mut env = d.env("lemma", vec![p]);
+            if let Block::Env { args: a, .. } = &mut env.kind {
+                *a = args.into();
+            }
+            env
+        };
+        d.blocks = vec![
+            d.raw("= One"),
+            lemma(&mut d, "Alpha", "restate: true"),
+            lemma(&mut d, "Beta", ""),
+            d.raw("= Two"),
+            lemma(&mut d, "Gamma", "restate: true"),
+            d.raw("#thm-restate(\"Lemma\")"),
+        ];
+
+        let (tx, rx) = mpsc::channel();
+        let worker = Worker::spawn(None, move |r| tx.send(r).unwrap());
+        let mut views: Vec<View> = vec![];
+        for _ in 0..20 {
+            views.resize_with(d.blocks.len(), View::default);
+            let jobs = stale_blocks(&d.blocks, header, false, &submitted(&views));
+            if jobs.is_empty() {
+                break;
+            }
+            for job in &jobs {
+                views[job.index] = View {
+                    around: job.around.clone(),
+                    snippet: job.snippet.clone(),
+                    map: job.map.clone(),
+                    start: job.start.clone(),
+                    ..Default::default()
+                };
+                worker.submit(CompileJob {
+                    block: model::NodeId(job.index as u64),
+                    generation: 1,
+                    around: job.around.clone(),
+                    snippet: job.snippet.clone(),
+                    map: job.map.clone(),
+                    width_pt: 300.0,
+                    pixel_per_pt: 1.0,
+                    persist: false,
+                    transient: false,
+                });
+            }
+            for _ in &jobs {
+                let r = rx.recv_timeout(Duration::from_secs(120)).unwrap();
+                let i = r.block.0 as usize;
+                let rendered = r.outcome.unwrap_or_else(|e| panic!("block {i}: {e:?}"));
+                views[i].end = rendered.end_state;
+                views[i].targets = rendered.targets;
+            }
+        }
+        let restate = &views[5];
+        let (src, _) = typst_bridge::block_document(&restate.around, &restate.snippet, 300.0);
+        let mut world = typst_bridge::BridgeWorld::new();
+        let out = typst_bridge::compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}"));
+        let text = frame_text(&out.pages()[0].frame);
+        let alpha = text.find("Alpha").expect(&text);
+        let gamma = text.find("Gamma").expect(&text);
+        assert!(alpha < gamma, "{text:?}");
+        assert!(!text.contains("Beta"), "{text:?}");
+        assert!(text[..alpha].contains("Lemma 1.1"), "{text:?}");
+        assert!(text[alpha..gamma].contains("Lemma 2.1"), "{text:?}");
     }
 
     /// The milestone's acceptance check: editing prose next to 20 diagrams

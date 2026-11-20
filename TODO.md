@@ -33,8 +33,11 @@ From the user's list of 2026-11-15, one group at a time:
 8. Chat prompt prefers ctheorems 2.0.0 (ams theme, `thm-restate`): done,
    awaiting the user's test.
 9. @-references to ctheorems 2.0.0 theorems showed a wrong number (link
-   right): done, awaiting the user's test. Next: restate (`thm-restate`)
-   through the editor.
+   right): done, tested OK by the user.
+10. ctheorems 2.0.0 restate: a `#thm-restate(…)` block shows the earlier
+    theorems marked `restate: true` (or proofs `defer: true`) with their
+    numbers: done, awaiting the user's test. (idea) Not covered: `thm-display`,
+    `final: true` (theorems after the restate).
 
 Then the planned features:
 
