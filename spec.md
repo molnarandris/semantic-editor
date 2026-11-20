@@ -208,6 +208,35 @@ structure as soon as it is unambiguous.
     rest of that answer is shown with the proposed header in force. Claude is
     told to put definitions and imports there, and to prefer ctheorems 2.0.0
     for theorem-like environments the paper does not define its own way.
+  - A replacement from Claude, for one edit repeated in many places (a wrongly
+    imported `hat`, a renamed notation): Claude writes only the rule, the app
+    finds the places, so the answer stays short however many there are.
+    `#replace(about: "hat(…) instead of ^(…)", (`\^ ({1})`, `hat({1})`))`:
+    a description and one or more pairs (find, replace by) as raw text, several
+    pairs for the variants of one edit.
+    - Matching is on the paper as Claude reads it (each block's Typst, nested
+      blocks, titles and captions included; not across blocks, not in the
+      header or code blocks). Spaces in the find text match any spaces or
+      none. A hole `{1}`, `{2}`, … matches a nonempty piece with balanced
+      brackets (`()`, `[]`, `{}`) that does not cross a `$`, the shortest that
+      lets the rest match; the same hole in the replacement puts that piece
+      back. Places do not overlap; each is replaced once (a replacement is not
+      searched again).
+    - Claude is told to look for the variants (spacing, nesting, the edit inside
+      a title or a sub- or superscript) and give a pair for each, so that the
+      rule finds every place, not only the obvious ones, and to say in its
+      answer what the rule does not cover.
+    - The answer shows one card: the description, each pair (find → replace
+      by) with how many places it finds, and the total: "17 places in 13 blocks".
+      A pair that finds nothing says so. Show Places shades every place in the
+      paper (as a remark's range) and adds Previous and Next to the card,
+      which go from place to place; Hide Places stops it. Apply All replaces
+      them all in one ordinary, undoable edit, each block as a `#change` would
+      (ids, labels and remarks kept); Apply then becomes "Applied: 17 places".
+      A block whose new Typst does not import keeps its old text, and the card
+      says which.
+    - The places are found again when shown and at Apply (the paper may have
+      changed since the answer); the counts follow.
 - Problems: Next Problem visits blocks that fail, broken references and duplicate
   labels.
 - Dialogs edit the header, code, diagrams, the bibliography and the title fields,

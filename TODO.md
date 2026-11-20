@@ -42,6 +42,11 @@ From the user's list of 2026-11-15, one group at a time:
     Move to Selection on its card: done, awaiting the user's test.
 12. `hat(Delta)` showed as `^(Δ)` (typed and imported) in a document with a
     wildcard import (ctheorems `: *`): done, awaiting the user's test.
+13. Claude fixes an edit repeated in many places without a card (and tokens)
+    per place: "search and replace … somewhat intelligent, and finding
+    non-trivial locations as well". Spec written (`#replace`, spec.md Places
+    for Claude), awaiting the user's OK. Then: the card with counts and Apply
+    All; then Show Places.
 
 Then the planned features:
 
