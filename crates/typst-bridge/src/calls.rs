@@ -25,9 +25,13 @@ struct Params {
 /// How `sources` (the header, then the code blocks, in document order; a
 /// later definition wins) define `name`: `Some(Some(params))` for a
 /// function written as one, `Some(None)` for anything else bound to it
-/// (`#let theorem = thmbox(…)`), `None` if they do not bind it.
-fn defined(sources: &[&str], name: &str) -> Option<Option<Params>> {
-    sources.iter().rev().find_map(|s| defined_in(s, name))
+/// (`#let theorem = thmbox(…)`), `None` if they do not bind it. With
+/// `wildcards`, a wildcard import (`: *`) may bind any name.
+fn defined(sources: &[&str], name: &str, wildcards: bool) -> Option<Option<Params>> {
+    sources
+        .iter()
+        .rev()
+        .find_map(|s| defined_in(s, name, wildcards))
 }
 
 /// The shape of function `name` called as a block, by `sources`, else by
@@ -35,7 +39,7 @@ fn defined(sources: &[&str], name: &str) -> Option<Option<Params>> {
 /// (`#let thm = thmbox(…)`) or imported: it may take anything, content and
 /// a title. `None` if defined nowhere.
 pub fn call_shape(sources: &[&str], name: &str) -> Option<CallShape> {
-    if let Some(found) = defined(sources, name) {
+    if let Some(found) = defined(sources, name, true) {
         let Some(p) = found else {
             return Some(CallShape {
                 body: true,
@@ -76,12 +80,14 @@ pub(crate) fn in_math_library(name: &str) -> bool {
 /// a symbol that can be called (`hat`, `floor`). One slot per positional
 /// parameter (at least one); a variadic one makes room for more. `None` if
 /// it is not something to call: a value, a plain symbol (`phi`), unknown,
-/// or a single letter (never a call in Typst math).
+/// or a single letter (never a call in Typst math). A wildcard import is
+/// not taken to redefine Typst's own (`hat` after ctheorems' `: *` stayed
+/// a symbol: `hat(Delta)` showed as `^(Δ)`).
 pub fn math_call_shape(sources: &[&str], name: &str) -> Option<MathCallShape> {
     if name.chars().count() < 2 {
         return None;
     }
-    if let Some(found) = defined(sources, name) {
+    if let Some(found) = defined(sources, name, false) {
         let p = found?;
         return Some(MathCallShape {
             slots: p.positional.max(1),
@@ -110,14 +116,14 @@ pub fn math_call_shape(sources: &[&str], name: &str) -> Option<MathCallShape> {
 
 /// How a top-level `#let` in `source` binds `name` (the last one wins), as
 /// in [`defined`].
-fn defined_in(source: &str, name: &str) -> Option<Option<Params>> {
+fn defined_in(source: &str, name: &str, wildcards: bool) -> Option<Option<Params>> {
     let root = parse(source);
     let mut found = None;
     for node in root.children() {
         // Imported (`: *` may bring it): bound, but not written here.
         if let Some(import) = node.cast::<ast::ModuleImport>() {
             let binds = match import.imports() {
-                Some(ast::Imports::Wildcard) => true,
+                Some(ast::Imports::Wildcard) => wildcards,
                 Some(ast::Imports::Items(items)) => {
                     items.iter().any(|i| i.bound_name().as_str() == name)
                 }
@@ -217,6 +223,14 @@ mod tests {
         assert_eq!(m("many"), Some((1, true)));
         assert_eq!(m("k"), None);
         assert_eq!(math_call_shape(&["#let f(x) = x"], "f"), None, "one letter");
+        // A wildcard import (ctheorems) does not hide Typst's math
+        // functions; a named import or a `#let` does.
+        let wildcard = "#import \"@preview/ctheorems:2.0.0\": *";
+        let m = |src, name| math_call_shape(&[src], name).map(|s| (s.slots, s.variadic));
+        assert_eq!(m(wildcard, "hat"), Some((1, false)), "user report");
+        assert_eq!(m(wildcard, "sqrt"), Some((1, false)));
+        assert_eq!(m("#import \"b.typ\": hat", "hat"), None);
+        assert_eq!(m("#let hat = 1", "hat"), None);
     }
 
     /// `model::OPTION_CALLS` are the math functions (and callable symbols)

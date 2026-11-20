@@ -151,7 +151,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   prefix/suffix machinery above.
 - **Function shapes by parsing, not compiling** (`calls.rs`): it runs on every
   keystroke. A name bound in a way the parser cannot read (`#let thm = thmbox(…)`, an
-  import, `: *`) may take anything; a name defined nowhere is code.
+  import, `: *`) may take anything; a name defined nowhere is code. In math a
+  wildcard import does not hide Typst's own functions: otherwise every callable
+  symbol (`hat`, `tilde`, `dot`, `floor`) stayed a symbol after ctheorems' `: *`,
+  `hat(Delta)` showing as `^(Δ)` (named imports and `#let`s still count).
 - **Widget-drawn decorations** (label pills, reference tint, `&` marks, outlines,
   options tabs) instead of Typst output: no recompile when the caret moves, and
   nothing changes the typeset spacing (a zero-width box at `&` changes the spacing

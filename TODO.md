@@ -40,6 +40,8 @@ From the user's list of 2026-11-15, one group at a time:
     `final: true` (theorems after the restate).
 11. Change the highlighted range of a remark (a prompt gave the wrong one):
     Move to Selection on its card: done, awaiting the user's test.
+12. `hat(Delta)` showed as `^(Δ)` (typed and imported) in a document with a
+    wildcard import (ctheorems `: *`): done, awaiting the user's test.
 
 Then the planned features:
 
