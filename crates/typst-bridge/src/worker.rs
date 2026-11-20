@@ -128,7 +128,8 @@ struct Cached {
 /// Bumped when the geometry extracted from a render changes, so layouts
 /// cached on disk by older builds are not reused. 2: generated text (an
 /// equation's number) no longer counts as the nodes after its element's start.
-const LAYOUT_VERSION: u32 = 2;
+/// 3: the end state's values are Typst source (theorem states chained).
+const LAYOUT_VERSION: u32 = 3;
 
 fn cache_key(job: &CompileJob) -> u64 {
     let mut h = DefaultHasher::new();

@@ -739,10 +739,18 @@ mod tests {
 
     /// Heading and equation counters with these values.
     fn counters(heading: &[i64], equation: &[i64]) -> CounterState {
+        // As the chain reports them: `repr` of the counter's array.
+        let repr = |v: &[i64]| match v {
+            [n] => format!("({n},)"),
+            _ => format!(
+                "({})",
+                v.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+            ),
+        };
         vec![
-            ("counter(heading)".into(), heading.to_vec()),
-            ("counter(math.equation)".into(), equation.to_vec()),
-            ("counter(footnote)".into(), vec![0]),
+            ("counter(heading)".into(), repr(heading)),
+            ("counter(math.equation)".into(), repr(equation)),
+            ("counter(footnote)".into(), "(0,)".into()),
         ]
     }
 
@@ -1317,8 +1325,8 @@ mod tests {
                 .find(|(c, _)| c == "counter(footnote)")
                 .map(|(_, n)| n.clone())
         };
-        assert_eq!(footnotes(&views[0]), Some(vec![1]));
-        assert_eq!(footnotes(&views[2]), Some(vec![2]), "numbered on");
+        assert_eq!(footnotes(&views[0]), Some("(1,)".into()));
+        assert_eq!(footnotes(&views[2]), Some("(2,)".into()), "numbered on");
         assert!(
             views[2]
                 .around
@@ -1592,9 +1600,9 @@ mod tests {
         let end = views[4].end.as_ref().expect("the restate compiled");
         let check = end.iter().find(|(c, _)| c == "counter(\"check\")");
         // Lemma 1; equations: x (1), in the lemma y (2), z (3), w (4).
-        assert_eq!(check.map(|(_, v)| v.clone()), Some(vec![1, 3]));
+        assert_eq!(check.map(|(_, v)| v.clone()), Some("(1, 3)".into()));
         let eq = end.iter().find(|(c, _)| c == "counter(math.equation)");
-        assert_eq!(eq.map(|(_, v)| v.clone()), Some(vec![4]), "set back");
+        assert_eq!(eq.map(|(_, v)| v.clone()), Some("(4,)".into()), "set back");
         assert!(views[4].around.prefix.contains("#place(hide["));
     }
 

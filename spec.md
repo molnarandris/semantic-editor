@@ -81,7 +81,8 @@ at blocks; inner ids are regenerated on load.
   then what makes it render as in the whole document:
   - **Counters** (headings, equations, footnotes, figure kinds, the header's own) are
     chained: a counter-sensitive block starts from the previous one's end state and
-    reports its own.
+    reports its own. So are the states theorem packages count in (ctheorems 1.1.3
+    and 2.0.0; a fixed list).
   - **References** get an invisible stand-in target with the right counter, so the
     header's supplements and numbering apply; unresolvable ones show a red `@label`.
   - **Citations**: earlier citations hidden before the block, the bibliography hidden

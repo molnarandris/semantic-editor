@@ -51,6 +51,13 @@ commit messages say what changed and why).
   text with new ids would leave a layout pointing at dead ids).
 - `LAYOUT_VERSION` is in the cache key: bump it when layout extraction changes.
 - Results reach the GTK main loop via `glib::SendWeakRef` + `MainContext::invoke`.
+- Chained values are Typst source (`repr`), so states can ride along with
+  counters. ctheorems numbers in a `state` (1.1.3 `thm`, 2.0.0 `thm-counters`),
+  not a counter: without it every lemma was "1". The states are a fixed list
+  (`THEOREM_STATES`, the user's choice over scanning package sources), each with
+  the package's initial value: states of one key share updates but not the
+  initial value, so `state("thm").get()` hands ctheorems' update `none`.
+  2.0.0's `thm-stored` (restate) holds content and functions, not passable.
 - Counter chain (`counters.rs`, `jobs::stale_blocks_editing`): a sensitive block is
   submitted only once the previous sensitive block's end state is known; a changed
   end state ripples down one compile at a time, an unchanged one stops it. A failed

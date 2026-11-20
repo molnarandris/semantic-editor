@@ -12,6 +12,11 @@
 //! the counter of every figure kind the block contains
 //! (`counter(figure.where(kind: "lemma"))`), so theorems built as figures are
 //! numbered on without the editor knowing their kinds.
+//!
+//! Theorem packages that count in a `state` instead (ctheorems) have their
+//! states in `THEOREM_STATES`; one joins the chain from the block that
+//! first sets it. Values travel as Typst source (`repr`), so only states
+//! holding plain data (numbers, arrays, dictionaries) can be listed.
 
 use typst::foundations::{Label, Value};
 use typst::introspection::{Introspector, MetadataElem};
@@ -20,8 +25,18 @@ use typst_layout::PagedDocument;
 
 use crate::serialize::quoted;
 
-/// Counters (Typst expressions) and their values.
-pub type CounterState = Vec<(String, Vec<i64>)>;
+/// Counters and states (Typst expressions) and their values (Typst source,
+/// `(2, 1)` for a counter).
+pub type CounterState = Vec<(String, String)>;
+
+/// States that theorem packages count in: ctheorems 1.1.3 (`thm`) and
+/// 2.0.0 (`thm-counters`), as key and the package's initial value: states
+/// of one key share updates but not the initial value, and the package's
+/// updates fail on any other.
+const THEOREM_STATES: &[(&str, &str)] = &[
+    ("thm", "(counters: (heading: ()), latest: ())"),
+    ("thm-counters", "(:)"),
+];
 
 /// Label of the metadata that reports a block's end state.
 const END_LABEL: &str = "sem-end";
@@ -52,21 +67,25 @@ pub fn tracked_counters(code: &str) -> Vec<String> {
 
 /// The counters at the start of a document.
 pub fn initial_state(tracked: &[String]) -> CounterState {
-    tracked.iter().map(|e| (e.clone(), vec![0])).collect()
+    tracked.iter().map(|e| (e.clone(), "(0,)".into())).collect()
 }
 
 /// Typst code around a sensitive block's snippet: the prefix sets the
 /// counters to `start`, the suffix reports them (and the counters of the
-/// block's figure kinds) at the end.
+/// block's figure kinds, and the theorem states it set) at the end.
 pub fn chain_code(start: &CounterState) -> (String, String) {
     let mut prefix = String::new();
     for (expr, value) in start {
-        let items: Vec<String> = value.iter().map(i64::to_string).collect();
-        // `(3,)` is a one-element array, `(3)` just a number.
-        let comma = if items.len() == 1 { "," } else { "" };
-        prefix.push_str(&format!("#{expr}.update(({}{comma}))\n", items.join(", ")));
+        prefix.push_str(&format!("#{expr}.update({value})\n"));
     }
     let known: Vec<String> = start.iter().map(|(e, _)| quoted(e)).collect();
+    let states: Vec<String> = THEOREM_STATES
+        .iter()
+        .map(|(key, init)| {
+            let expr = format!("state({}, {init})", quoted(key));
+            format!("({}, {})", quoted(&expr), quoted(init))
+        })
+        .collect();
     let suffix = format!(
         "\n#context [#metadata({{
   let known = ({},)
@@ -74,9 +93,13 @@ pub fn chain_code(start: &CounterState) -> (String, String) {
     let e = \"counter(figure.where(kind: \" + repr(f.kind) + \"))\"
     if e not in known {{ known.push(e) }}
   }}
-  known.map(e => (e, eval(e).get()))
+  for (e, init) in ({},) {{
+    if e not in known and eval(e).get() != eval(init) {{ known.push(e) }}
+  }}
+  known.map(e => (e, repr(eval(e).get())))
 }}) <{END_LABEL}>]",
-        known.join(", ")
+        known.join(", "),
+        states.join(", ")
     );
     (prefix, suffix)
 }
@@ -94,17 +117,10 @@ pub fn end_state(doc: &PagedDocument) -> Option<CounterState> {
             let Value::Array(pair) = pair else {
                 return None;
             };
-            let [Value::Str(expr), Value::Array(levels)] = pair.as_slice() else {
+            let [Value::Str(expr), Value::Str(value)] = pair.as_slice() else {
                 return None;
             };
-            let levels = levels
-                .iter()
-                .map(|v| match v {
-                    Value::Int(n) => Some(*n),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some((expr.to_string(), levels))
+            Some((expr.to_string(), value.to_string()))
         })
         .collect()
 }
@@ -313,7 +329,7 @@ mod tests {
         for (i, (snippet, state)) in BLOCKS.iter().zip(&chained).enumerate() {
             let exprs: Vec<String> = state.iter().map(|(e, _)| quoted(e)).collect();
             src.push_str(&format!(
-                "{snippet}\n#context [#metadata(({},).map(e => eval(e).get())) <probe-{i}>]\n\n",
+                "{snippet}\n#context [#metadata(({},).map(e => repr(eval(e).get()))) <probe-{i}>]\n\n",
                 exprs.join(", ")
             ));
         }
@@ -324,11 +340,11 @@ mod tests {
             let Value::Array(values) = &probe.to_packed::<MetadataElem>().unwrap().value else {
                 panic!("not an array");
             };
-            let full: Vec<Vec<i64>> = values
+            let full: Vec<String> = values
                 .iter()
-                .map(|v| v.clone().cast::<Vec<i64>>().unwrap())
+                .map(|v| v.clone().cast::<String>().unwrap())
                 .collect();
-            let chain: Vec<Vec<i64>> = state.iter().map(|(_, v)| v.clone()).collect();
+            let chain: Vec<String> = state.iter().map(|(_, v)| v.clone()).collect();
             assert_eq!(full, chain, "after block {i}: {}", BLOCKS[i]);
         }
 
@@ -339,16 +355,16 @@ mod tests {
                 .map(|(_, v)| v.clone())
         };
         let last = chained.last().unwrap();
-        assert_eq!(value(last, "counter(heading)"), Some(vec![2, 1]));
-        assert_eq!(value(last, "counter(math.equation)"), Some(vec![3]));
-        assert_eq!(value(last, "counter(\"thm\")"), Some(vec![2]));
+        assert_eq!(value(last, "counter(heading)"), Some("(2, 1)".into()));
+        assert_eq!(value(last, "counter(math.equation)"), Some("(3,)".into()));
+        assert_eq!(value(last, "counter(\"thm\")"), Some("(2,)".into()));
         let lemma = "counter(figure.where(kind: \"lemma\"))";
         let theorem = "counter(figure.where(kind: \"theorem\"))";
-        assert_eq!(value(last, lemma), Some(vec![2]));
-        assert_eq!(value(last, theorem), Some(vec![2]));
+        assert_eq!(value(last, lemma), Some("(2,)".into()));
+        assert_eq!(value(last, theorem), Some("(2,)".into()));
         // A kind is tracked from the block that first has one.
         assert_eq!(value(&chained[1], lemma), None);
-        assert_eq!(value(&chained[2], lemma), Some(vec![1]));
+        assert_eq!(value(&chained[2], lemma), Some("(1,)".into()));
     }
 
     /// Restoring and reporting counters adds no visible content.
@@ -356,8 +372,11 @@ mod tests {
     fn chain_code_does_not_change_the_render() {
         let mut world = BridgeWorld::new();
         let mut start = initial_state(&tracked_counters(HEADER));
-        start[0].1 = vec![2, 3];
-        start.push(("counter(figure.where(kind: \"lemma\"))".into(), vec![4]));
+        start[0].1 = "(2, 3)".into();
+        start.push((
+            "counter(figure.where(kind: \"lemma\"))".into(),
+            "(4,)".into(),
+        ));
         for snippet in [
             "= Intro",
             "== Sub",
@@ -393,6 +412,53 @@ mod tests {
                 typst::layout::FrameItem::Text(t) => out.push_str(&t.text),
                 _ => {}
             }
+        }
+    }
+
+    /// ctheorems counts in a state: chained blocks are numbered as in the
+    /// full document, in both supported versions.
+    #[test]
+    fn ctheorems_numbering_through_the_chain() {
+        let headers = [
+            "#import \"@preview/ctheorems:1.1.3\": *\n#show: thmrules\n\
+             #set heading(numbering: \"1.1\")\n\
+             #let lemma = thmbox(\"lemma\", \"Lemma\", base_level: 1)\n",
+            "#import \"@preview/ctheorems:2.0.0\": *\n#show: thm-rules\n\
+             #set heading(numbering: \"1.1\")\n\
+             #let lemma = thm.with(supplement: \"Lemma\")\n",
+        ];
+        let blocks = [
+            "= One",
+            "#lemma[A.]",
+            "Prose.",
+            "#lemma[B.]",
+            "= Two",
+            "#lemma[C.]",
+            "#lemma[D.]",
+        ];
+        let mut world = BridgeWorld::new();
+        for header in headers {
+            let mut chained = String::new();
+            let mut state = initial_state(&tracked_counters(header));
+            for snippet in blocks {
+                let (prefix, suffix) = chain_code(&state);
+                let around = Around {
+                    header: header.into(),
+                    prefix,
+                    suffix,
+                    ..Around::default()
+                };
+                let doc = compile_block(&mut world, &around, snippet);
+                page_text(&doc.pages()[0].frame, &mut chained);
+                state = end_state(&doc).unwrap();
+            }
+            let doc = compile(&mut world, &format!("{header}\n{}", blocks.join("\n\n"))).unwrap();
+            let mut full = String::new();
+            for page in doc.pages() {
+                page_text(&page.frame, &mut full);
+            }
+            assert!(full.contains("Lemma 2.2"), "{full}");
+            assert_eq!(chained, full, "{header}");
         }
     }
 
