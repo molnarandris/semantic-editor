@@ -235,6 +235,14 @@ impl SemEditor {
         }
     }
 
+    /// Move remark `id` to the selection (see `Editor::move_remark`).
+    pub fn move_remark(&self, id: u64) {
+        let imp = self.imp();
+        if imp.editor.borrow_mut().move_remark(id) {
+            imp.after_command(false);
+        }
+    }
+
     /// Resolve or reopen remark `id`.
     pub fn set_remark_resolved(&self, id: u64, resolved: bool) {
         let imp = self.imp();

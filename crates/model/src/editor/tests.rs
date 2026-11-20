@@ -2397,6 +2397,45 @@ fn pasting() {
     e.doc().check_invariants().unwrap();
 }
 
+/// A remark moves to the selection (a wrong range corrected), keeping its
+/// text; without a selection, to the caret's block.
+#[test]
+fn remarks_move_to_the_selection() {
+    let mut e = Editor::default();
+    e.insert_text("Hello world.");
+    e.move_left();
+    select_with(&mut e, |e| {
+        for _ in 0..5 {
+            e.move_left();
+        }
+    });
+    let id = e.add_remark("Which world?").unwrap();
+    let block = e.doc().blocks[0].id;
+    let range = |e: &Editor| {
+        let r = e.doc().remarks.iter().find(|r| r.id == id).unwrap();
+        let (a, b) = e.doc().remark_range(r).unwrap();
+        (a.offset, b.offset)
+    };
+    assert_eq!(range(&e), (6, 11));
+    e.set_caret(CursorPath {
+        block,
+        path: vec![Step::Index(0)],
+        offset: 5,
+    });
+    select_with(&mut e, |e| {
+        for _ in 0..5 {
+            e.move_left();
+        }
+    });
+    assert!(e.move_remark(id));
+    assert_eq!(range(&e), (0, 5));
+    assert_eq!(e.doc().remarks[0].text, "Which world?");
+    e.set_caret(e.doc().start_of(&e.doc().blocks[0]));
+    assert!(e.move_remark(id));
+    assert_eq!(e.doc().remarks[0].anchor, Anchor::Block(block));
+    assert!(!e.move_remark(id + 1), "no such remark");
+}
+
 /// A remark's range follows edits: text typed before it moves it, text typed
 /// at its end stays out, undo moves it back; deleting its text leaves a
 /// remark on the whole block.

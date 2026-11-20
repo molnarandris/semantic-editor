@@ -23,6 +23,8 @@ pub enum RemarkAction {
     /// Show its text in the paper, the focus staying in the card.
     Show(u64),
     SetText(u64, String),
+    /// Move it to the paper's selection (a wrong range corrected).
+    Move(u64),
     Resolve(u64, bool),
     Delete(u64),
     /// Go to the paper's block with this label (Ctrl+click on a reference
@@ -372,7 +374,8 @@ impl RemarksPane {
         text.add_controller(focus);
     }
 
-    /// Resolve, or Reopen and Delete for a resolved remark.
+    /// Move to Selection and Resolve, or Reopen and Delete for a resolved
+    /// remark.
     fn buttons(&self, r: &Remark) -> gtk::Box {
         let buttons = gtk::Box::builder()
             .spacing(6)
@@ -385,7 +388,10 @@ impl RemarksPane {
                 ("Reopen", RemarkAction::Resolve(id, false)),
             ]
         } else {
-            vec![("Resolve", RemarkAction::Resolve(id, true))]
+            vec![
+                ("Move to Selection", RemarkAction::Move(id)),
+                ("Resolve", RemarkAction::Resolve(id, true)),
+            ]
         };
         for (label, action) in actions {
             let button = gtk::Button::builder()

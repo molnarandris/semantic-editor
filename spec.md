@@ -164,7 +164,8 @@ structure as soon as it is unambiguous.
   paper's own functions, `@label` references to the paper's sections, equations
   and environments, offered while typing and shown with the paper's numbers, Ctrl+click goes there; kept
   as Typst), a click in the text edits it, no author, date or replies; an empty one
-  goes when left) and Chat with Claude (through the user's own Claude Code, `claude -p`;
+  goes when left; Move to Selection puts it on the paper's selection, where Add
+  Remark would put a new one, to correct a wrong range) and Chat with Claude (through the user's own Claude Code, `claude -p`;
   answers typeset by Typst; `@label` in an answer shows as a reference in the paper
   does, with its number, and a click goes there; a part without a label is linked
   by its block's id, and a click goes to that block (as the

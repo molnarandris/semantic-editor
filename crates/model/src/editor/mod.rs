@@ -853,6 +853,26 @@ impl Editor {
         if self.read_only {
             return None;
         }
+        let anchor = self.remark_anchor()?;
+        Some(self.doc.add_remark(anchor, text))
+    }
+
+    /// Move remark `id` to the selection, as [`Self::add_remark`] would
+    /// place a new one (the user's correction of a wrong range). Not part
+    /// of undo.
+    pub fn move_remark(&mut self, id: u64) -> bool {
+        let Some(anchor) = self.remark_anchor() else {
+            return false;
+        };
+        let Some(remark) = self.remark_mut(id) else {
+            return false;
+        };
+        remark.anchor = anchor;
+        true
+    }
+
+    /// Where a remark about the selection goes (see [`Self::add_remark`]).
+    fn remark_anchor(&self) -> Option<Anchor> {
         let range = self.remark_ends().and_then(|(first, last)| {
             Some(Anchor::Range {
                 block: first.block,
@@ -861,7 +881,7 @@ impl Editor {
                 end: self.doc.point_at(&last)?,
             })
         });
-        let anchor = match (range, self.selection()) {
+        Some(match (range, self.selection()) {
             (Some(range), _) => range,
             (None, Some(SelRange::Blocks { start, .. })) => {
                 Anchor::Block(self.doc.blocks[start].id)
@@ -870,8 +890,7 @@ impl Editor {
                 let top = self.doc.top_index(self.caret.block)?;
                 Anchor::Block(self.doc.blocks[top].id)
             }
-        };
-        Some(self.doc.add_remark(anchor, text))
+        })
     }
 
     /// The ends of the selection for a remark: within a block, as drawn;

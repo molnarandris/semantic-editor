@@ -368,6 +368,7 @@ impl Window {
                 }
                 RemarkAction::Show(id) => this.editor.select_remark(id),
                 RemarkAction::SetText(id, text) => this.editor.set_remark_text(id, &text),
+                RemarkAction::Move(id) => this.editor.move_remark(id),
                 RemarkAction::Resolve(id, resolved) => {
                     this.editor.set_remark_resolved(id, resolved)
                 }
