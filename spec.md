@@ -203,7 +203,7 @@ structure as soon as it is unambiguous.
     change of it, `#change(header: true)[the whole new header]`, shows as a card
     with the lines it removes (struck out) and adds, and Apply (undoable). The
     rest of that answer is shown with the proposed header in force. Claude is
-    told to put definitions and imports there, and to prefer ctheorems 1.1.3
+    told to put definitions and imports there, and to prefer ctheorems 2.0.0
     for theorem-like environments the paper does not define its own way.
 - Problems: Next Problem visits blocks that fail, broken references and duplicate
   labels.

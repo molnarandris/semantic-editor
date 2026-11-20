@@ -29,8 +29,10 @@ From the user's list of 2026-11-15, one group at a time:
    card's quotation): done, awaiting the user's test.
 6. Sidebar buttons look bad (postponed by the user, not important).
 7. ctheorems lemmas all numbered 1: its numbering state is now chained like
-   counters (1.1.3 and 2.0.0): done, tested OK by the user. Next: the chat
-   prompt prefers 2.0.0; restate (`thm-restate`) through the editor.
+   counters (1.1.3 and 2.0.0): done, tested OK by the user.
+8. Chat prompt prefers ctheorems 2.0.0 (ams theme, `thm-restate`): done,
+   awaiting the user's test. Next: references with 2.0.0, then restate
+   (`thm-restate`) through the editor.
 
 Then the planned features:
 

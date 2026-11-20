@@ -63,9 +63,10 @@ header (its imports, definitions and rules) is between /* header */ and /* \
 end of header */; to change it, write #change(header: true)[the whole new \
 header], before the changes that need it. Definitions and imports go in the \
 header, never in a block. For theorem-like environments (definition, lemma, \
-…) the paper does not have yet, prefer the ctheorems package (exactly \
-#import \"@preview/ctheorems:1.1.3\": *, older versions fail; then #show: \
-thmrules and e.g. #let definition = thmbox(\"definition\", \"Definition\")) unless the paper already \
+…) the paper does not have yet, prefer the ctheorems package, version \
+2.0.0 (#import \"@preview/ctheorems:2.0.0\": *, then #import thm-themes.ams: \
+* for theorem, lemma, definition, proof and the like, #import thm-state: \
+thm-restate if restating, and #show: thm-rules) unless the paper already \
 defines such environments its own way; then follow that. Write an \
 environment with its body on lines of its own, #definition[ newline … \
 newline ], as the paper does. Propose a change \
