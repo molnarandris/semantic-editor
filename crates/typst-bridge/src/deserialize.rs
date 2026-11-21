@@ -1193,6 +1193,11 @@ pub fn parse_fragment(text: &str, in_math: bool) -> Fragment {
     }
 }
 
+/// Whether Typst markup has no syntax errors (an unclosed bracket or `$`).
+pub fn parses(text: &str) -> bool {
+    parse(text).errors_and_warnings().0.is_empty()
+}
+
 /// Typst read as a document's content (a change Claude proposes, a
 /// paste): after a first paragraph, so leading rules and definitions are
 /// content, not a header.

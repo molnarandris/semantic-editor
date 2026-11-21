@@ -635,6 +635,33 @@ impl Editor {
     /// one's id, and its label if it has none; remarks on the other old
     /// blocks move to it (not part of undo). The caret goes to its start.
     pub fn replace_blocks(&mut self, block: NodeId, last: NodeId, blocks: Vec<BlockNode>) -> bool {
+        self.replace_blocks_as(block, last, blocks, Last::Other)
+    }
+
+    /// Replace each block by its new blocks (as [`Self::replace_blocks`]
+    /// does), all in one undo step: a replacement Claude proposes. The
+    /// blocks replaced: those not in the paper are left out.
+    pub fn replace_each(&mut self, changes: Vec<(NodeId, Vec<BlockNode>)>) -> Vec<NodeId> {
+        let mut done = vec![];
+        for (block, blocks) in changes {
+            let last = match done.is_empty() {
+                true => Last::Other,
+                false => Last::Chained,
+            };
+            if self.replace_blocks_as(block, block, blocks, last) {
+                done.push(block);
+            }
+        }
+        done
+    }
+
+    fn replace_blocks_as(
+        &mut self,
+        block: NodeId,
+        last: NodeId,
+        blocks: Vec<BlockNode>,
+        how: Last,
+    ) -> bool {
         if self.read_only || blocks.is_empty() {
             return false;
         }
@@ -674,7 +701,7 @@ impl Editor {
         };
         self.anchor = None;
         self.selected = None;
-        if !self.commit(vec![op], after, Last::Other) {
+        if !self.commit(vec![op], after, how) {
             return false;
         }
         for i in 0..self.doc.remarks.len() {

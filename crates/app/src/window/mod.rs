@@ -356,6 +356,47 @@ impl Window {
                 this.editor.header() == text
             }),
         });
+        let (find, apply) = (Rc::downgrade(self), Rc::downgrade(self));
+        self.chat.connect_replacements(chat::ReplaceHooks {
+            find: Box::new(move |pairs| match find.upgrade() {
+                Some(this) => {
+                    this.apply_block_edit();
+                    crate::replace::places(&this.editor.document(), pairs)
+                }
+                None => Default::default(),
+            }),
+            apply: Box::new(move |pairs| {
+                let mut done = chat::Applied {
+                    places: 0,
+                    kept: vec![],
+                };
+                let Some(this) = apply.upgrade() else {
+                    return done;
+                };
+                this.apply_block_edit();
+                let places = crate::replace::places(&this.editor.document(), pairs);
+                let (mut changes, mut counts) = (vec![], vec![]);
+                for change in places.changes {
+                    let blocks = typst_bridge::parse_blocks(&change.new);
+                    if !typst_bridge::parses(&change.new) || blocks.is_empty() {
+                        done.kept.push((change.block.0, change.kind));
+                        continue;
+                    }
+                    counts.push((change.block, change.places));
+                    changes.push((change.block, blocks));
+                }
+                let replaced = this.editor.replace_each(changes);
+                if !replaced.is_empty() {
+                    this.update_remarks();
+                }
+                done.places = counts
+                    .iter()
+                    .filter(|(block, _)| replaced.contains(block))
+                    .map(|(_, n)| n)
+                    .sum();
+                done
+            }),
+        });
         let weak = Rc::downgrade(self);
         self.remarks.connect_action(move |action| {
             let Some(this) = weak.upgrade() else {

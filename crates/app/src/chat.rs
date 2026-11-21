@@ -4,6 +4,8 @@
 //! stdin; nothing is kept on Claude Code's side. Claude gets no tools.
 //! The conversation is not saved (the user wants it throw-away).
 
+use crate::replace::Pair;
+
 /// Who wrote a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Author {
@@ -61,7 +63,20 @@ the same list (not one inside an environment and one outside), as one change; \
 never use two changes for one edit, and never an empty one. The paper's \
 header (its imports, definitions and rules) is between /* header */ and /* \
 end of header */; to change it, write #change(header: true)[the whole new \
-header], before the changes that need it. Definitions and imports go in the \
+header], before the changes that need it. To make one edit in many places \
+(a notation renamed, a call written wrongly throughout), do not write a \
+change per block: write, on a line of its own, #replace(about: \"what it \
+does\", (`find`, `replace by`), (`find`, `replace by`)): pairs of raw text, \
+one pair for each variant of the edit. The places are found in each block's \
+Typst as given in <paper> (not across blocks, not in the header or code). \
+In the find text, spaces match any spaces or none, and a hole {1}, {2}, … \
+matches a piece with balanced brackets not crossing a $, as short as \
+possible; the same hole in the replacement puts that piece back. E.g. \
+(`\\^ ({1})`, `hat({1})`). Before writing it, look through the paper for \
+every variant of the edit (spacing, nesting, inside titles, captions, sub- \
+and superscripts) so that every place is found, not only the obvious ones, \
+and say in a sentence what it does not cover. The author sees how many \
+places each pair finds. Definitions and imports go in the \
 header, never in a block. For theorem-like environments (definition, lemma, \
 …) the paper does not have yet, prefer the ctheorems package, version \
 2.0.0 (#import \"@preview/ctheorems:2.0.0\": *, then #import thm-themes.ams: \
@@ -96,20 +111,27 @@ pub enum Part {
     Header {
         text: String,
     },
+    /// One edit in many places: what it does and its pairs (find, replace
+    /// by), see [`crate::replace`].
+    Replace {
+        about: String,
+        pairs: Vec<Pair>,
+    },
 }
 
-/// An answer cut at its `#remark(block: N, at: "…")[…]` and
-/// `#change(block: N)[…]` calls. A call that cannot be read stays in the
-/// text.
+/// An answer cut at its `#remark(block: N, at: "…")[…]`,
+/// `#change(block: N)[…]` and `#replace(about: "…", …)` calls. A call that
+/// cannot be read stays in the text.
 pub fn parts(answer: &str) -> Vec<Part> {
-    const CALLS: [&str; 2] = ["#remark(", "#change("];
+    const CALLS: [&str; 3] = ["#remark(", "#change(", "#replace("];
     let mut out = vec![];
     let mut rest = answer;
     while let Some((i, name)) = CALLS.iter().filter_map(|c| Some((rest.find(c)?, *c))).min() {
         let after = i + name.len();
         let call = match name {
             "#remark(" => remark_call(&rest[after..]),
-            _ => change_call(&rest[after..]),
+            "#change(" => change_call(&rest[after..]),
+            _ => replace_call(&rest[after..]),
         };
         let Some((part, len)) = call else {
             // Not readable: keep it as text and look further.
@@ -177,6 +199,88 @@ fn change_call(s: &str) -> Option<(Part, usize)> {
         _ => return None,
     };
     Some((part, len))
+}
+
+/// A `#replace(` call, from just after the `(`: `about: "…"` and one or
+/// more pairs of raw text, (`find`, `replace by`). The part and the length
+/// read.
+fn replace_call(s: &str) -> Option<(Part, usize)> {
+    let mut i = 0;
+    let (mut about, mut pairs) = (None, vec![]);
+    let skip = |i: &mut usize| *i += s[*i..].len() - s[*i..].trim_start().len();
+    loop {
+        skip(&mut i);
+        let rest = &s[i..];
+        if let Some(after) = rest.strip_prefix(')') {
+            if pairs.is_empty() {
+                return None;
+            }
+            let about = about?;
+            return Some((Part::Replace { about, pairs }, s.len() - after.len()));
+        } else if let Some(after) = rest.strip_prefix("about:") {
+            i = s.len() - after.len();
+            skip(&mut i);
+            let (text, len) = string(&s[i..])?;
+            about = Some(text);
+            i += len;
+        } else {
+            // A pair.
+            let after = rest.strip_prefix('(')?;
+            i = s.len() - after.len();
+            skip(&mut i);
+            let (find, len) = raw(&s[i..])?;
+            i += len;
+            skip(&mut i);
+            i += s[i..].starts_with(',').then_some(1)?;
+            skip(&mut i);
+            let (by, len) = raw(&s[i..])?;
+            i += len;
+            skip(&mut i);
+            i += s[i..].starts_with(')').then_some(1)?;
+            pairs.push(Pair { find, by });
+        }
+        skip(&mut i);
+        if s[i..].starts_with(',') {
+            i += 1;
+        }
+    }
+}
+
+/// A string literal at the start of `s`: its text and length.
+fn string(s: &str) -> Option<(String, usize)> {
+    let body = s.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = body.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some((out, i + 2)),
+            '\\' => out.push(chars.next()?.1),
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+/// Raw text at the start of `s` (`x`, or ```x``` with one space around
+/// it dropped): its text and length.
+fn raw(s: &str) -> Option<(String, usize)> {
+    let ticks = s.len() - s.trim_start_matches('`').len();
+    match ticks {
+        0 => None,
+        2 => Some((String::new(), 2)),
+        1 => {
+            let end = s[1..].find('`')?;
+            Some((s[1..1 + end].to_string(), end + 2))
+        }
+        _ => {
+            let fence = &s[..ticks];
+            let end = s[ticks..].find(fence)?;
+            let text = &s[ticks..ticks + end];
+            let text = text.strip_prefix(' ').unwrap_or(text);
+            let text = text.strip_suffix(' ').unwrap_or(text);
+            Some((text.to_string(), 2 * ticks + end))
+        }
+    }
 }
 
 /// How a line of a new text compares to the old one.
@@ -564,6 +668,33 @@ mod tests {
                     to: Some(7),
                     text: "#definition[T]".into(),
                 },
+            ]
+        );
+    }
+
+    /// A replacement call is cut out with its description and pairs of raw
+    /// text (brackets and commas inside them); without pairs it stays text.
+    #[test]
+    fn answer_replacements() {
+        let answer = "Fix:\n#replace(about: \"hat(…) for \\\"^\\\"\", (`\\^ ({1})`, `hat({1})`),\n  (``` a`b ```, `c, (d`))\nDone. #replace(about: \"x\")";
+        assert_eq!(
+            parts(answer),
+            [
+                Part::Text("Fix:\n".into()),
+                Part::Replace {
+                    about: "hat(…) for \"^\"".into(),
+                    pairs: vec![
+                        Pair {
+                            find: "\\^ ({1})".into(),
+                            by: "hat({1})".into(),
+                        },
+                        Pair {
+                            find: "a`b".into(),
+                            by: "c, (d".into(),
+                        },
+                    ],
+                },
+                Part::Text("\nDone. #replace(about: \"x\")".into()),
             ]
         );
     }

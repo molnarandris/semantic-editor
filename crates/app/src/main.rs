@@ -3,6 +3,7 @@
 mod chat;
 mod file;
 mod history;
+mod replace;
 mod sample;
 mod window;
 

@@ -245,6 +245,19 @@ Learned the hard way (blurry text that Typesetter did not have):
   the tree only headings, formulas and environments carry labels). A range remark
   inside falls back to the block, and undo does not restore the range: remarks are
   outside undo, as for any edit.
+- **Claude's replacements (`#replace`) are matched in the app** (`replace.rs`), so
+  an answer stays short however many places there are. Each top-level block is
+  serialized as Claude reads it (`Style::Readable`); a block's own text is its
+  span-map range with its nested blocks' ranges overwritten by `\u{1}` bytes (same
+  length, so offsets stay valid; nothing matches them and a hole stops at them),
+  so no place crosses blocks while titles and captions are in their block. A hole
+  is matched by backtracking, shortest first. The blocks replaced are the
+  outermost with places (a caption's figure, as a caption does not parse alone):
+  their text in the parent's serialization with all places inside replaced.
+  Apply finds the places again, skips blocks whose new text has syntax errors
+  (`typst_bridge::parses`) and calls `Editor::replace_each`: one
+  `replace_blocks` per block, the later ones `Last::Chained` into the first's
+  undo step.
 - **A caret move skips the search for blocks to compile** (`after_move`, `Moved`
   in `input.rs`): that search builds every block's source (~10 ms on the sample in
   a debug build, more in a long paper), and a held arrow key's auto-repeat outran

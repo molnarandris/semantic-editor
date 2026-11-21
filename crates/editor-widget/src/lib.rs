@@ -353,6 +353,13 @@ impl SemEditor {
         self.imp().replace_blocks(block, last, blocks)
     }
 
+    /// Replace each block by its new blocks in one undo step (a replacement
+    /// from Claude, see [`model::Editor::replace_each`]) and show the last:
+    /// the blocks replaced.
+    pub fn replace_each(&self, changes: Vec<(NodeId, Vec<model::BlockNode>)>) -> Vec<NodeId> {
+        self.imp().replace_each(changes)
+    }
+
     /// Keep a render of `target` at `pixel_per_pt` device pixels per point,
     /// cropped to its ink, up to date for a preview (`None` stops it). Read
     /// it with [`Self::preview_texture`] and [`Self::preview_error`] on

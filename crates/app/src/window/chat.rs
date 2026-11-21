@@ -10,8 +10,9 @@
 //! in the paper. A remark Claude proposes (`#remark(block: N, at: "…")[…]`)
 //! shows as a card with Go There and Add; nothing is added without Add. A
 //! change (`#change(block: N)[…]`) shows as a card with Go There and Apply;
-//! nothing changes without Apply.
-//! Copy puts an answer's Typst on the clipboard. The
+//! nothing changes without Apply. A replacement (`#replace(about: "…",
+//! (`find`, `by`))`) shows as a card with the places each pair finds and
+//! Apply All. Copy puts an answer's Typst on the clipboard. The
 //! conversation is not kept: it ends with the window or the document.
 
 use std::cell::{Cell, RefCell};
@@ -23,6 +24,7 @@ use editor_widget::{Outside, SemEditor};
 use gtk::{gio, glib};
 
 use crate::chat::{self, Author, Event, Message, Quote};
+use crate::replace::{Pair, Places};
 
 /// Logical pixels per point of an answer (as when they were pictures).
 const ANSWER_ZOOM: f64 = 1.25;
@@ -65,6 +67,28 @@ pub struct ChangeHooks {
     pub header: Box<dyn Fn() -> String>,
     /// Replace the header: whether it was.
     pub set_header: Box<dyn Fn(&str) -> bool>,
+}
+
+/// A replacement's places in the paper now.
+type FindPlaces = dyn Fn(&[Pair]) -> Places;
+/// Replace a replacement's places: what came of it.
+type ApplyReplacement = dyn Fn(&[Pair]) -> Applied;
+
+/// What came of applying a replacement.
+pub struct Applied {
+    /// How many places were replaced.
+    pub places: usize,
+    /// The blocks kept as they were (their new Typst does not import): id
+    /// and kind.
+    pub kept: Vec<(u64, String)>,
+}
+
+/// What the chat asks of the paper for a replacement Claude proposes.
+pub struct ReplaceHooks {
+    /// Its places in the paper now.
+    pub find: Box<FindPlaces>,
+    /// Replace them all in one edit: what came of it.
+    pub apply: Box<ApplyReplacement>,
 }
 
 /// A place of the paper an answer points at.
@@ -111,6 +135,7 @@ pub struct ChatPane {
     follow: Rc<RefCell<Option<Follow>>>,
     remark_hooks: RefCell<Option<Rc<RemarkHooks>>>,
     change_hooks: RefCell<Option<Rc<ChangeHooks>>>,
+    replace_hooks: RefCell<Option<Rc<ReplaceHooks>>>,
 }
 
 impl ChatPane {
@@ -257,6 +282,7 @@ impl ChatPane {
             follow: Rc::default(),
             remark_hooks: RefCell::default(),
             change_hooks: RefCell::default(),
+            replace_hooks: RefCell::default(),
         });
 
         let weak = Rc::downgrade(&this);
@@ -322,6 +348,11 @@ impl ChatPane {
     /// How changes Claude proposes are read and applied.
     pub fn connect_changes(&self, hooks: ChangeHooks) {
         *self.change_hooks.borrow_mut() = Some(Rc::new(hooks));
+    }
+
+    /// How replacements Claude proposes are found and applied.
+    pub fn connect_replacements(&self, hooks: ReplaceHooks) {
+        *self.replace_hooks.borrow_mut() = Some(Rc::new(hooks));
     }
 
     /// Let the answers' references show the paper's labels as now
@@ -569,6 +600,9 @@ impl ChatPane {
                     view.append(&self.change(block, to, &text, header))
                 }
                 chat::Part::Header { text } => view.append(&self.header_change(&text)),
+                chat::Part::Replace { about, pairs } => {
+                    view.append(&self.replacement(&about, pairs))
+                }
             }
         }
         let copy = gtk::Button::builder()
@@ -795,6 +829,123 @@ impl ChatPane {
         card
     }
 
+    /// A replacement Claude proposes, as a card: what it does, each pair
+    /// (find → replace by) with how many places it finds, the total and
+    /// Apply All, which then says how many places it replaced and which
+    /// blocks it kept (their new Typst does not import).
+    fn replacement(&self, about: &str, pairs: Vec<Pair>) -> gtk::Box {
+        let card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["card"])
+            .build();
+        let inner = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(4)
+            .margin_start(8)
+            .margin_end(8)
+            .margin_top(8)
+            .margin_bottom(4)
+            .build();
+        card.append(&inner);
+        let title = gtk::Label::builder()
+            .label(about)
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["caption-heading"])
+            .build();
+        inner.append(&title);
+        let Some(hooks) = self.replace_hooks.borrow().clone() else {
+            return card;
+        };
+        let places = (hooks.find)(&pairs);
+        for (pair, &n) in pairs.iter().zip(&places.counts) {
+            let found = match n {
+                0 => "finds nothing".to_string(),
+                n => count(n, "place", "places"),
+            };
+            let line = gtk::Label::builder()
+                .use_markup(true)
+                .label(format!(
+                    "<tt>{}</tt> → <tt>{}</tt>   <span alpha=\"60%\">{found}</span>",
+                    glib::markup_escape_text(&pair.find),
+                    glib::markup_escape_text(&pair.by),
+                ))
+                .xalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .selectable(true)
+                .css_classes(["caption"])
+                .build();
+            inner.append(&line);
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        inner.append(&row);
+        let total = places.total();
+        if total == 0 {
+            row.append(&note("No places in the paper."));
+            return card;
+        }
+        row.append(&note(&format!(
+            "{} in {}",
+            count(total, "place", "places"),
+            count(places.blocks, "block", "blocks")
+        )));
+        let apply = gtk::Button::builder()
+            .label("Apply All")
+            .tooltip_text("Replace All in the Paper")
+            .halign(gtk::Align::End)
+            .css_classes(["caption"])
+            .build();
+        let follow = self.follow.clone();
+        apply.connect_clicked(move |apply| {
+            let (Some(row), Some(inner)) = (
+                apply.parent().and_downcast::<gtk::Box>(),
+                apply
+                    .parent()
+                    .and_then(|r| r.parent())
+                    .and_downcast::<gtk::Box>(),
+            ) else {
+                return;
+            };
+            while let Some(child) = row.first_child() {
+                row.remove(&child);
+            }
+            let done = (hooks.apply)(&pairs);
+            let text = match done.places {
+                0 => "Not applied: no places in the paper now.".to_string(),
+                n => format!(
+                    "Applied: {} (Undo takes it back).",
+                    count(n, "place", "places")
+                ),
+            };
+            row.append(&note(&text));
+            if done.kept.is_empty() {
+                return;
+            }
+            inner.append(&note("Kept as they were (their new Typst has errors):"));
+            let kept = gtk::FlowBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .build();
+            for (block, kind) in done.kept {
+                let go = gtk::Button::builder()
+                    .label(kind)
+                    .tooltip_text("Show It in the Paper")
+                    .css_classes(["flat", "caption"])
+                    .build();
+                let follow = follow.clone();
+                go.connect_clicked(move |_| {
+                    if let Some(f) = follow.borrow().as_ref() {
+                        f(Place::Block(model::NodeId(block)));
+                    }
+                });
+                kept.insert(&go, -1);
+            }
+            inner.append(&kept);
+        });
+        row.append(&apply);
+        card
+    }
+
     /// A read-only editor showing an answer's Typst with the paper's
     /// header (or `header`, one the answer proposes) and labels, in the
     /// chat's text colour or `color` (the chat's text rule: 11pt, not
@@ -915,6 +1066,14 @@ fn diff_markup(old: &str, new: &str) -> String {
         skipped = false;
     }
     out.join("\n")
+}
+
+/// `n` and the noun, `1 place`, `3 places`.
+fn count(n: usize, one: &str, more: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {more}"),
+    }
 }
 
 /// A short dim note in a proposal's row.

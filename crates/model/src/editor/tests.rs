@@ -2727,6 +2727,43 @@ fn change_of_blocks_from_claude() {
     assert_eq!(e.doc().blocks.len(), 4);
 }
 
+/// A replacement from Claude replaces each block in one undo step, ids
+/// kept; a block not in the paper is left out.
+#[test]
+fn replacement_from_claude() {
+    let mut doc = Document::empty();
+    let para = |d: &mut Document, s: &str| {
+        let t = d.text(s);
+        d.paragraph(vec![t])
+    };
+    doc.blocks = vec![
+        para(&mut doc, "a"),
+        para(&mut doc, "b"),
+        para(&mut doc, "c"),
+    ];
+    let ids: Vec<NodeId> = doc.blocks.iter().map(|b| b.id).collect();
+    let before = doc.blocks.clone();
+    let mut e = Editor::new(doc);
+    e.insert_text("x");
+    let typed = e.doc().blocks.clone();
+    let mut other = Document::empty();
+    let (a, c) = (para(&mut other, "A"), para(&mut other, "C"));
+    let gone = para(&mut other, "?");
+    let done = e.replace_each(vec![
+        (NodeId(9999), vec![gone]),
+        (ids[0], vec![a]),
+        (ids[2], vec![c]),
+    ]);
+    assert_eq!(done, [ids[0], ids[2]]);
+    let now: Vec<NodeId> = e.doc().blocks.iter().map(|b| b.id).collect();
+    assert_eq!(now, ids);
+    assert_eq!(e.doc().blocks[1], typed[1]);
+    assert!(e.undo());
+    assert_eq!(e.doc().blocks, typed);
+    assert!(e.undo());
+    assert_eq!(e.doc().blocks, before);
+}
+
 /// "For every\n compact set _space_ we have $x$ ok."
 fn typst_free_doc() -> Document {
     let mut d = Document::empty();

@@ -666,6 +666,18 @@ impl SemEditor {
         true
     }
 
+    pub(crate) fn replace_each(
+        &self,
+        changes: Vec<(NodeId, Vec<model::BlockNode>)>,
+    ) -> Vec<NodeId> {
+        let done = self.editor.borrow_mut().replace_each(changes);
+        if !done.is_empty() {
+            self.goal_x.set(None);
+            self.after_jump();
+        }
+        done
+    }
+
     /// Select remark `id`'s text (or go to its block) and show it.
     pub(crate) fn select_remark(&self, id: u64) {
         if self.editor.borrow_mut().select_remark(id) {
