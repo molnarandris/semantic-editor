@@ -336,6 +336,12 @@ impl Places {
 /// The places of `pairs` in `doc`'s blocks (not in its header, code,
 /// drawings, pictures, the bibliography or the title block).
 pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
+    places_at(doc, pairs, rules, None)
+}
+
+/// [`places`], only the place shown as range `only` if given (to replace
+/// just the place selected).
+pub fn places_at(doc: &Document, pairs: &[Pair], rules: Rules, only: Option<Anchor>) -> Places {
     let mut out = Places {
         counts: vec![0; pairs.len()],
         ..Places::default()
@@ -344,6 +350,7 @@ pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
         let (text, map) = typst_bridge::serialize_block_styled(top, Style::Readable);
         // Each block with places (its parent, places), in document order.
         let mut found: Vec<(Option<&BlockNode>, &BlockNode, Vec<Found>)> = vec![];
+        let mut ends = None;
         let mut stack = vec![(None, top)];
         while let Some((parent, block)) = stack.pop() {
             let children = block.kind.body().map(|b| &b[..]).unwrap_or_default();
@@ -359,12 +366,18 @@ pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
                 }
             }
             let mut places = find_in(&own, pairs, rules);
+            for p in &mut places {
+                p.range = p.range.start + range.start..p.range.end + range.start;
+            }
+            if let Some(only) = only {
+                let ends = ends.get_or_insert_with(|| position_bytes(doc, top, &map));
+                places.retain(|p| anchor_of(top, ends, p) == Some(only));
+            }
             if places.is_empty() {
                 continue;
             }
-            for p in &mut places {
+            for p in &places {
                 out.counts[p.pair] += 1;
-                p.range = p.range.start + range.start..p.range.end + range.start;
             }
             out.blocks += 1;
             found.push((parent, block, places));
@@ -372,7 +385,9 @@ pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
         let mut all: Vec<&Found> = found.iter().flat_map(|f| &f.2).collect();
         all.sort_by_key(|p| p.range.start);
         if !all.is_empty() {
-            out.ranges.extend(ranges(doc, top, &map, &all));
+            let ends = ends.get_or_insert_with(|| position_bytes(doc, top, &map));
+            out.ranges
+                .extend(all.iter().filter_map(|p| anchor_of(top, ends, p)));
         }
         // Replace the outermost blocks with places, with all inside them.
         let mut covered: Vec<Range<usize>> = vec![];
@@ -417,50 +432,45 @@ pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
     out
 }
 
-/// The places in top-level block `top` (serialized with `map`) as
-/// ranges: from the first caret position at or after a place's start to the
-/// last one at or before its end.
-fn ranges(
+/// Each caret position of top-level block `top` (serialized with `map`):
+/// where it is as a range's start and as its end, see [`byte_of`].
+fn position_bytes(
     doc: &Document,
     top: &BlockNode,
     map: &typst_bridge::SpanMap,
-    places: &[&Found],
-) -> Vec<Anchor> {
-    // Each position, where it is as a start and as an end.
-    let ends: Vec<(usize, usize, Point)> = doc
-        .positions(top)
+) -> Vec<(usize, usize, Point)> {
+    doc.positions(top)
         .iter()
         .filter_map(|c| {
             let point = doc.point_at(c)?;
             let (start, end) = byte_of(doc, map, point)?;
             Some((start, end, point))
         })
-        .collect();
-    let mut out = vec![];
-    for place in places {
-        let (a, b) = (place.range.start, place.range.end);
-        let start = ends
-            .iter()
-            .filter(|e| e.0 >= a)
-            .min_by_key(|e| e.0)
-            .map(|e| (e.0, e.2));
-        let end = ends
-            .iter()
-            .filter(|e| e.1 <= b)
-            .max_by_key(|e| e.1)
-            .map(|e| (e.1, e.2));
-        if let (Some((i, start)), Some((j, end))) = (start, end)
-            && i < j
-        {
-            out.push(Anchor::Range {
-                block: top.id,
-                start,
-                end_block: top.id,
-                end,
-            });
-        }
-    }
-    out
+        .collect()
+}
+
+/// A place in top-level block `top` as a range of the paper: from the
+/// first caret position at or after its start to the last one at or before
+/// its end (`ends` from [`position_bytes`]); `None` if nothing is between
+/// (a place in a label).
+fn anchor_of(top: &BlockNode, ends: &[(usize, usize, Point)], place: &Found) -> Option<Anchor> {
+    let (a, b) = (place.range.start, place.range.end);
+    let (i, start) = ends
+        .iter()
+        .filter(|e| e.0 >= a)
+        .min_by_key(|e| e.0)
+        .map(|e| (e.0, e.2))?;
+    let (j, end) = ends
+        .iter()
+        .filter(|e| e.1 <= b)
+        .max_by_key(|e| e.1)
+        .map(|e| (e.1, e.2))?;
+    (i < j).then_some(Anchor::Range {
+        block: top.id,
+        start,
+        end_block: top.id,
+        end,
+    })
 }
 
 /// Where caret point `p` is in a block's Typst serialized with `map`, as
@@ -531,6 +541,18 @@ mod tests {
         assert_eq!(replaced("f(a, g(b, c))", &swap), "f(g(b, c), a)");
         // An escaped bracket does not count.
         assert_eq!(replaced(r"\^(\()", &hat), r"hat(\()");
+    }
+
+    /// Only the place at a range: replacing the place selected.
+    #[test]
+    fn one_place() {
+        let doc = typst_bridge::import_typ("A cat, a cat.\n\nAnd a cat.");
+        let pairs = [pair("cat", "dog")];
+        let all = places(&doc, &pairs, FIND);
+        assert_eq!((all.total(), all.ranges.len()), (3, 3));
+        let second = places_at(&doc, &pairs, FIND, Some(all.ranges[1]));
+        assert_eq!((second.total(), second.ranges), (1, vec![all.ranges[1]]));
+        assert_eq!(second.changes[0].new, "A cat, a dog.");
     }
 
     /// The find bar's rules: spaces in formulas do not matter, braces are

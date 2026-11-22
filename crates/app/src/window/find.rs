@@ -3,8 +3,10 @@
 //! and its Typst is matched in the paper with [`crate::replace`]'s find
 //! rules. Every place is shaded; typing selects the first place at or after
 //! where the caret was when the search started; Enter, Shift+Enter, the
-//! arrows and Ctrl+G, Shift+Ctrl+G go from place to place. Escape or ×
-//! closes it.
+//! arrows and Ctrl+G, Shift+Ctrl+G go from place to place. Ctrl+H (or the
+//! bar's Replace toggle) shows the replace box, typeset too: Replace
+//! replaces the place selected and selects the next, Replace All all of
+//! them in one undo step. Escape or × closes it.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,7 +25,12 @@ const FIND_ZOOM: f64 = 1.25;
 pub(super) struct FindBar {
     pub widget: gtk::Revealer,
     pub find: SemEditor,
+    replace: SemEditor,
+    /// Shows the replace row.
+    toggle: gtk::ToggleButton,
     count: gtk::Label,
+    /// What Replace and Replace All did.
+    note: gtk::Label,
     /// Where the caret was when the search started: typing finds from there.
     origin: RefCell<Option<CursorPath>>,
     /// The find box's Typst last searched for.
@@ -33,16 +40,8 @@ pub(super) struct FindBar {
 impl FindBar {
     pub fn new() -> Self {
         load_css();
-        let find = SemEditor::new();
-        find.set_fit_content(true);
-        find.set_zoom(FIND_ZOOM);
-        find.set_hexpand(true);
-        let frame = gtk::Box::builder()
-            .css_classes(["find-box"])
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-        frame.append(&find);
+        let (find, frame) = typeset_box();
+        let (replace, replace_frame) = typeset_box();
         let count = gtk::Label::builder()
             .css_classes(["caption", "dim-label", "numeric"])
             .width_chars(9)
@@ -56,13 +55,7 @@ impl FindBar {
                 .css_classes(["flat"])
                 .build()
         };
-        let row = gtk::Box::builder()
-            .spacing(6)
-            .margin_start(12)
-            .margin_end(6)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
+        let row = gtk::Box::builder().spacing(6).build();
         row.append(&frame);
         row.append(&count);
         row.append(&button(
@@ -75,12 +68,60 @@ impl FindBar {
             "Next Place (Enter)",
             "win.find-next",
         ));
+        let toggle = gtk::ToggleButton::builder()
+            .icon_name("edit-find-replace-symbolic")
+            .tooltip_text("Replace (Ctrl+H)")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        row.append(&toggle);
         row.append(&button(
             "window-close-symbolic",
             "Close (Escape)",
             "win.find-close",
         ));
-        let clamp = adw::Clamp::builder().maximum_size(760).child(&row).build();
+        let text_button = |label: &str, tip: &str, action: &str| {
+            gtk::Button::builder()
+                .label(label)
+                .tooltip_text(tip)
+                .action_name(action)
+                .valign(gtk::Align::Center)
+                .build()
+        };
+        let note = gtk::Label::builder()
+            .css_classes(["caption", "dim-label"])
+            .xalign(0.0)
+            .wrap(true)
+            .build();
+        let replace_row = gtk::Box::builder().spacing(6).build();
+        replace_row.append(&replace_frame);
+        replace_row.append(&text_button(
+            "Replace",
+            "Replace the Place Selected (Enter)",
+            "win.replace-one",
+        ));
+        replace_row.append(&text_button(
+            "Replace All",
+            "Replace Every Place",
+            "win.replace-all",
+        ));
+        let rows = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .margin_start(12)
+            .margin_end(6)
+            .margin_top(6)
+            .margin_bottom(6)
+            .build();
+        rows.append(&row);
+        rows.append(&replace_row);
+        rows.append(&note);
+        toggle
+            .bind_property("active", &replace_row, "visible")
+            .sync_create()
+            .build();
+        note.set_visible(false);
+        let clamp = adw::Clamp::builder().maximum_size(760).child(&rows).build();
         let bar = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["find-bar"])
@@ -94,7 +135,10 @@ impl FindBar {
         FindBar {
             widget,
             find,
+            replace,
+            toggle,
             count,
+            note,
             origin: RefCell::default(),
             last: RefCell::default(),
         }
@@ -124,6 +168,23 @@ impl Window {
             glib::Propagation::Stop
         });
         self.find_bar.find.add_controller(keys);
+        // In the replace box Enter replaces.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, _| {
+            use gtk::gdk::Key;
+            let Some(this) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            match key {
+                Key::Return | Key::KP_Enter | Key::ISO_Enter => this.replace_one(),
+                Key::Escape => this.close_find(),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
+        self.find_bar.replace.add_controller(keys);
         let weak = Rc::downgrade(self);
         self.find_bar.find.connect_caret_moved(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -132,10 +193,13 @@ impl Window {
         });
     }
 
-    /// Open the find bar (Ctrl+F): a selection within one block becomes
-    /// the find text; the search starts from the caret.
-    pub(super) fn open_find(self: &Rc<Self>) {
+    /// Open the find bar (Ctrl+F; with the replace box for Ctrl+H): a
+    /// selection within one block becomes the find text; the search starts
+    /// from the caret.
+    pub(super) fn open_find(self: &Rc<Self>, replace: bool) {
         let bar = &self.find_bar;
+        bar.toggle.set_active(replace);
+        bar.note.set_visible(false);
         *bar.origin.borrow_mut() = Some(self.editor.caret());
         let selected = match self.editor.selection_fragment() {
             Some(Fragment::Math(nodes)) => Some(format!(
@@ -152,16 +216,14 @@ impl Window {
         );
         let text = selected.unwrap_or_else(|| find_source(&bar.find.document()));
         if selected_changes(&bar.find.document(), &text, &header) {
-            let mut doc = typst_bridge::import_typ(&text);
-            doc.blocks.truncate(1);
-            if doc.blocks.is_empty() {
-                let p = doc.paragraph(vec![]);
-                doc.blocks.push(p);
-            }
-            doc.header = header;
-            bar.find.set_document(doc);
+            bar.find.set_document(box_document(&text, header.clone()));
+        }
+        if bar.replace.document().header != header {
+            let text = find_source(&bar.replace.document());
+            bar.replace.set_document(box_document(&text, header));
         }
         bar.find.set_outside_labels(self.editor.outside_labels());
+        bar.replace.set_outside_labels(self.editor.outside_labels());
         bar.widget.set_reveal_child(true);
         bar.find.grab_focus();
         bar.last.replace(String::new());
@@ -183,6 +245,7 @@ impl Window {
             return;
         }
         bar.last.replace(text);
+        bar.note.set_visible(false);
         let ranges = self.find_places();
         let origin = bar.origin.borrow().clone();
         let at = {
@@ -202,7 +265,7 @@ impl Window {
     pub(super) fn find_step(self: &Rc<Self>, delta: isize) {
         let bar = &self.find_bar;
         if find_source(&bar.find.document()).trim().is_empty() {
-            self.open_find();
+            self.open_find(false);
             return;
         }
         bar.widget.set_reveal_child(true);
@@ -243,6 +306,92 @@ impl Window {
         ranges
     }
 
+    /// What to find and replace by: the boxes' Typst (a formula alone in
+    /// both: the insides).
+    fn find_and_replace(&self) -> Option<([Pair; 1], replace::Rules)> {
+        let bar = &self.find_bar;
+        let (find, rules) = replace::query(&find_source(&bar.find.document()))?;
+        let by = find_source(&bar.replace.document());
+        let by = match replace::query(&by) {
+            Some((inner, r)) if r.in_math && rules.in_math => inner,
+            _ => by.trim().to_string(),
+        };
+        Some(([Pair { find, by }], rules))
+    }
+
+    /// Replace the place selected and select the next one (Replace, Enter
+    /// in the replace box); with none selected, select the next.
+    pub(super) fn replace_one(self: &Rc<Self>) {
+        let Some((pairs, rules)) = self.find_and_replace() else {
+            return;
+        };
+        let ranges = self.find_places();
+        let current = {
+            let doc = self.editor.document();
+            let caret = doc.doc_order(&self.editor.caret());
+            ranges
+                .iter()
+                .position(|a| caret.is_some() && ends(&doc, a).1 == caret)
+        };
+        let Some(i) = current else {
+            self.find_step(1);
+            return;
+        };
+        let doc = self.editor.document();
+        let places = replace::places_at(&doc, &pairs, rules, Some(ranges[i]));
+        drop(doc);
+        let done = self.apply_changes(places.changes);
+        if !done.kept.is_empty() {
+            self.say("Not replaced: its new Typst has errors.");
+        }
+        // The next place is now the i-th, unless the replacement is a place
+        // itself.
+        let whole = replace::Rules {
+            in_math: false,
+            ..rules
+        };
+        let again = !replace::find_in(&pairs[0].by, &pairs, whole).is_empty();
+        let ranges = self.find_places();
+        let next = (!ranges.is_empty()).then(|| (i + usize::from(again)) % ranges.len());
+        self.select_place(&ranges, next);
+    }
+
+    /// Replace every place in one undo step (Replace All).
+    pub(super) fn replace_all(&self) {
+        let Some((pairs, rules)) = self.find_and_replace() else {
+            return;
+        };
+        self.apply_block_edit();
+        let doc = self.editor.document();
+        let places = replace::places(&doc, &pairs, rules);
+        drop(doc);
+        let done = self.apply_changes(places.changes);
+        let mut text = match done.places {
+            0 => "Nothing replaced.".to_string(),
+            1 => "Replaced 1 place.".to_string(),
+            n => format!("Replaced {n} places."),
+        };
+        match done.kept.len() {
+            0 => {}
+            1 => text.push_str(" 1 block kept as it was: its new Typst has errors."),
+            n => text.push_str(&format!(
+                " {n} blocks kept as they were: their new Typst has errors."
+            )),
+        }
+        self.say(&text);
+        let ranges = self.find_places();
+        self.find_bar.count.set_label(&match ranges.len() {
+            0 => "No places".to_string(),
+            n => format!("{n} left"),
+        });
+    }
+
+    /// Say what Replace or Replace All did, under the boxes.
+    fn say(&self, text: &str) {
+        self.find_bar.note.set_label(text);
+        self.find_bar.note.set_visible(true);
+    }
+
     /// Select place `at` of `ranges` and say which it is.
     fn select_place(&self, ranges: &[Anchor], at: Option<usize>) {
         let count = &self.find_bar.count;
@@ -260,6 +409,34 @@ impl Window {
             None => count.set_label("No places"),
         }
     }
+}
+
+/// A find or replace box: the paper's editor, one paragraph, on white.
+fn typeset_box() -> (SemEditor, gtk::Box) {
+    let editor = SemEditor::new();
+    editor.set_fit_content(true);
+    editor.set_zoom(FIND_ZOOM);
+    editor.set_hexpand(true);
+    let frame = gtk::Box::builder()
+        .css_classes(["find-box"])
+        .hexpand(true)
+        .valign(gtk::Align::Center)
+        .build();
+    frame.append(&editor);
+    (editor, frame)
+}
+
+/// A box's document: `text`'s first block (an empty paragraph if none),
+/// typeset with `header`.
+fn box_document(text: &str, header: String) -> Document {
+    let mut doc = typst_bridge::import_typ(text);
+    doc.blocks.truncate(1);
+    if doc.blocks.is_empty() {
+        let p = doc.paragraph(vec![]);
+        doc.blocks.push(p);
+    }
+    doc.header = header;
+    doc
 }
 
 /// Where a place starts and ends in document order.

@@ -399,36 +399,17 @@ impl Window {
                 None => Default::default(),
             }),
             apply: Box::new(move |pairs| {
-                let mut done = chat::Applied {
-                    places: 0,
-                    kept: vec![],
-                };
                 let Some(this) = apply.upgrade() else {
-                    return done;
+                    return chat::Applied {
+                        places: 0,
+                        kept: vec![],
+                    };
                 };
                 this.apply_block_edit();
-                let places =
-                    crate::replace::places(&this.editor.document(), pairs, crate::replace::CLAUDE);
-                let (mut changes, mut counts) = (vec![], vec![]);
-                for change in places.changes {
-                    let blocks = typst_bridge::parse_blocks(&change.new);
-                    if !typst_bridge::parses(&change.new) || blocks.is_empty() {
-                        done.kept.push((change.block.0, change.kind));
-                        continue;
-                    }
-                    counts.push((change.block, change.places));
-                    changes.push((change.block, blocks));
-                }
-                let replaced = this.editor.replace_each(changes);
-                if !replaced.is_empty() {
-                    this.update_remarks();
-                }
-                done.places = counts
-                    .iter()
-                    .filter(|(block, _)| replaced.contains(block))
-                    .map(|(_, n)| n)
-                    .sum();
-                done
+                let doc = this.editor.document();
+                let places = crate::replace::places(&doc, pairs, crate::replace::CLAUDE);
+                drop(doc);
+                this.apply_changes(places.changes)
             }),
         });
         let weak = Rc::downgrade(self);
@@ -538,7 +519,7 @@ impl Window {
 
     fn add_actions(self: &Rc<Self>) {
         type Handler = fn(Rc<Window>);
-        let actions: [(&str, Handler); 26] = [
+        let actions: [(&str, Handler); 29] = [
             ("insert-env", |w| {
                 w.editor.start_env();
                 w.editor.grab_focus();
@@ -590,7 +571,10 @@ impl Window {
             ("zoom-reset", |w| {
                 w.editor.set_zoom(editor_widget::DEFAULT_ZOOM)
             }),
-            ("find", |w| w.open_find()),
+            ("find", |w| w.open_find(false)),
+            ("find-replace", |w| w.open_find(true)),
+            ("replace-one", |w| w.replace_one()),
+            ("replace-all", |w| w.replace_all()),
             ("find-next", |w| w.find_step(1)),
             ("find-previous", |w| w.find_step(-1)),
             ("find-close", |w| w.close_find()),
@@ -619,6 +603,36 @@ impl Window {
             }
         });
         self.window.add_action(&show_code);
+    }
+
+    /// Replace each block by its new Typst in one undo step (a replacement
+    /// from Claude or the find bar); a block whose new Typst does not import
+    /// keeps its old text. What came of it.
+    pub(super) fn apply_changes(&self, changes: Vec<crate::replace::Change>) -> chat::Applied {
+        let mut done = chat::Applied {
+            places: 0,
+            kept: vec![],
+        };
+        let (mut blocks, mut counts) = (vec![], vec![]);
+        for change in changes {
+            let new = typst_bridge::parse_blocks(&change.new);
+            if !typst_bridge::parses(&change.new) || new.is_empty() {
+                done.kept.push((change.block.0, change.kind));
+                continue;
+            }
+            counts.push((change.block, change.places));
+            blocks.push((change.block, new));
+        }
+        let replaced = self.editor.replace_each(blocks);
+        if !replaced.is_empty() {
+            self.update_remarks();
+        }
+        done.places = counts
+            .iter()
+            .filter(|(block, _)| replaced.contains(block))
+            .map(|(_, n)| n)
+            .sum();
+        done
     }
 
     fn insert_block(self: Rc<Self>, kind: NewBlock) {

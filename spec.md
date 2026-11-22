@@ -240,7 +240,8 @@ structure as soon as it is unambiguous.
       changed since the answer); the counts follow.
 - **Find and replace**, as in text editors: Ctrl+F opens a search bar at the top
   of the paper's pane (between the header bar and the paper) with the find box
-  focused; Ctrl+H opens it with the replace box too. A selection within one block
+  focused; Ctrl+H opens it with the replace box too (a toggle in the bar shows or
+  hides it). A selection within one block
   when it opens becomes the find text.
   - Both boxes are the paper's editor with one paragraph each, as a remark card's
     text is: text, formulas (`$` as in the paper), the paper's functions, typeset.
@@ -257,7 +258,8 @@ structure as soon as it is unambiguous.
   - Enter or ↓ goes to the next place, Shift+Enter or ↑ to the previous one,
     around at the ends; Ctrl+G and Shift+Ctrl+G do too, also from the paper.
   - Replace replaces the selected place by the replace box's Typst (a formula
-    alone in both boxes: inside the formula) and selects the next; Replace All
+    alone in both boxes: inside the formula) and selects the next (with no place
+    selected it only selects the next); Enter in the replace box is Replace; Replace All
     replaces them all in one undo step and says how many. Blocks whose new Typst
     does not import keep their old text, and the bar says how many.
   - Escape or × closes the bar: the shading ends, the last place stays selected

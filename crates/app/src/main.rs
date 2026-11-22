@@ -80,6 +80,7 @@ fn setup_actions(app: &adw::Application) {
         ("win.previous-problem", &["<Shift>F8"]),
         ("window.close", &["<Control>w"]),
         ("win.find", &["<Control>f"]),
+        ("win.find-replace", &["<Control>h"]),
         ("win.find-next", &["<Control>g"]),
         ("win.find-previous", &["<Control><Shift>g"]),
     ] {

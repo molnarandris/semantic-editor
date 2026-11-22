@@ -276,6 +276,11 @@ Learned the hard way (blurry text that Typesetter did not have):
   after an edit in the paper they go on from there. Not seen under Broadway: a
   screenshot with the bar open fails there ("nothing rendered"), like the remarks
   sidebar's fitted editors.
+  Replace finds the place selected as the one whose end is the caret, rebuilds
+  just its block with `places_at(…, Some(range))` (places compared by their
+  range) and applies it with `apply_changes`, shared with Claude's Apply All.
+  The next place is then the same index, one more if the replacement is itself
+  a place (else replacing `x` by `x'` would stay on it).
 - **A caret move skips the search for blocks to compile** (`after_move`, `Moved`
   in `input.rs`): that search builds every block's source (~10 ms on the sample in
   a debug build, more in a long paper), and a held arrow key's auto-repeat outran

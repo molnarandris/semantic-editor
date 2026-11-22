@@ -51,8 +51,9 @@ From the user's list of 2026-11-15, one group at a time:
     Ctrl+F opens search bar … on the top of the window (middle pane). Match
     formulas as well. The exact spacing should not matter. Also the search
     should also be displayed with the typst renderer." Spec (spec.md App,
-    Find and replace) OK'd. The bar with find and Next/Previous: done. Next:
-    Replace and Replace All (Ctrl+H).
+    Find and replace) OK'd. The bar with find and Next/Previous, Replace and
+    Replace All (Ctrl+H): done, awaiting the user's test. Not seen on screen
+    (Broadway cannot capture the fitted boxes).
 
 Then the planned features:
 
