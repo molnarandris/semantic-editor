@@ -5,6 +5,7 @@
 mod block_editor;
 mod chat;
 mod files;
+mod find;
 mod old_version;
 mod outline;
 mod remarks;
@@ -24,6 +25,7 @@ use crate::history::History;
 use crate::sample;
 use block_editor::BlockEditor;
 use chat::ChatPane;
+use find::FindBar;
 use old_version::OldVersion;
 use outline::Outline;
 use remarks::{RemarkAction, RemarksPane, Shown};
@@ -71,6 +73,8 @@ pub struct Window {
     block_editor: RefCell<Option<Rc<BlockEditor>>>,
     /// The toast of the last problem gone to, replaced by the next one.
     problem_toast: RefCell<Option<adw::Toast>>,
+    /// The find bar above the paper.
+    find_bar: FindBar,
 }
 
 fn spawn(future: impl Future<Output = ()> + 'static) {
@@ -123,8 +127,13 @@ impl Window {
             .hexpand(true)
             .child(&editor)
             .build();
+        // The find bar over the paper, shown by Ctrl+F.
+        let find_bar = FindBar::new();
+        let paper = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        paper.append(&find_bar.widget);
+        paper.append(&scroller);
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&scroller));
+        toasts.set_child(Some(&paper));
 
         // On the right: the remarks and the chat, a switcher on top.
         let remarks = RemarksPane::new();
@@ -231,9 +240,11 @@ impl Window {
             history: RefCell::new(None),
             block_editor: RefCell::new(None),
             problem_toast: RefCell::new(None),
+            find_bar,
         });
         this.add_actions();
         this.connect_signals();
+        this.connect_find();
         this.set_document(new_document(), None, None);
         WINDOWS.with(|w| w.borrow_mut().push(this.clone()));
         this
@@ -364,7 +375,9 @@ impl Window {
                     return 0;
                 };
                 this.apply_block_edit();
-                let ranges = crate::replace::places(&this.editor.document(), pairs).ranges;
+                let ranges =
+                    crate::replace::places(&this.editor.document(), pairs, crate::replace::CLAUDE)
+                        .ranges;
                 let n = ranges.len();
                 if let Some(i) = at.filter(|_| n > 0) {
                     this.editor
@@ -381,7 +394,7 @@ impl Window {
             find: Box::new(move |pairs| match find.upgrade() {
                 Some(this) => {
                     this.apply_block_edit();
-                    crate::replace::places(&this.editor.document(), pairs)
+                    crate::replace::places(&this.editor.document(), pairs, crate::replace::CLAUDE)
                 }
                 None => Default::default(),
             }),
@@ -394,7 +407,8 @@ impl Window {
                     return done;
                 };
                 this.apply_block_edit();
-                let places = crate::replace::places(&this.editor.document(), pairs);
+                let places =
+                    crate::replace::places(&this.editor.document(), pairs, crate::replace::CLAUDE);
                 let (mut changes, mut counts) = (vec![], vec![]);
                 for change in places.changes {
                     let blocks = typst_bridge::parse_blocks(&change.new);
@@ -524,7 +538,7 @@ impl Window {
 
     fn add_actions(self: &Rc<Self>) {
         type Handler = fn(Rc<Window>);
-        let actions: [(&str, Handler); 22] = [
+        let actions: [(&str, Handler); 26] = [
             ("insert-env", |w| {
                 w.editor.start_env();
                 w.editor.grab_focus();
@@ -576,6 +590,10 @@ impl Window {
             ("zoom-reset", |w| {
                 w.editor.set_zoom(editor_widget::DEFAULT_ZOOM)
             }),
+            ("find", |w| w.open_find()),
+            ("find-next", |w| w.find_step(1)),
+            ("find-previous", |w| w.find_step(-1)),
+            ("find-close", |w| w.close_find()),
         ];
         for (name, handler) in actions {
             let action = gio::SimpleAction::new(name, None);
@@ -626,6 +644,8 @@ impl Window {
         self.right_pages.set_visible_child_name("remarks");
         // A conversation is not kept: a new document starts without one.
         self.chat.clear();
+        self.find_bar.widget.set_reveal_child(false);
+        self.editor.set_places(vec![]);
     }
 
     /// Go to the place of the paper a chat answer points at: a label's

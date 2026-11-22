@@ -50,8 +50,9 @@ From the user's list of 2026-11-15, one group at a time:
 14. "Add normal find/replace feature as well … as in normal text editors:
     Ctrl+F opens search bar … on the top of the window (middle pane). Match
     formulas as well. The exact spacing should not matter. Also the search
-    should also be displayed with the typst renderer." Spec written (spec.md
-    App, Find and replace), awaiting the user's OK.
+    should also be displayed with the typst renderer." Spec (spec.md App,
+    Find and replace) OK'd. The bar with find and Next/Previous: done. Next:
+    Replace and Replace All (Ctrl+H).
 
 Then the planned features:
 

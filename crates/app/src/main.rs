@@ -79,6 +79,9 @@ fn setup_actions(app: &adw::Application) {
         ("win.next-problem", &["F8"]),
         ("win.previous-problem", &["<Shift>F8"]),
         ("window.close", &["<Control>w"]),
+        ("win.find", &["<Control>f"]),
+        ("win.find-next", &["<Control>g"]),
+        ("win.find-previous", &["<Control><Shift>g"]),
     ] {
         app.set_accels_for_action(action, accels);
     }

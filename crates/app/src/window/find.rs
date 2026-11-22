@@ -1,0 +1,308 @@
+//! The find bar at the top of the paper's pane, as in text editors: Ctrl+F
+//! opens it, the find box is the paper's editor (one paragraph, typeset),
+//! and its Typst is matched in the paper with [`crate::replace`]'s find
+//! rules. Every place is shaded; typing selects the first place at or after
+//! where the caret was when the search started; Enter, Shift+Enter, the
+//! arrows and Ctrl+G, Shift+Ctrl+G go from place to place. Escape or ×
+//! closes it.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use editor_widget::SemEditor;
+use gtk::glib;
+use model::{Anchor, CursorPath, Document, Fragment};
+
+use super::Window;
+use crate::replace::{self, Pair};
+
+/// Logical pixels per point of the find box.
+const FIND_ZOOM: f64 = 1.25;
+
+pub(super) struct FindBar {
+    pub widget: gtk::Revealer,
+    pub find: SemEditor,
+    count: gtk::Label,
+    /// Where the caret was when the search started: typing finds from there.
+    origin: RefCell<Option<CursorPath>>,
+    /// The find box's Typst last searched for.
+    last: RefCell<String>,
+}
+
+impl FindBar {
+    pub fn new() -> Self {
+        load_css();
+        let find = SemEditor::new();
+        find.set_fit_content(true);
+        find.set_zoom(FIND_ZOOM);
+        find.set_hexpand(true);
+        let frame = gtk::Box::builder()
+            .css_classes(["find-box"])
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .build();
+        frame.append(&find);
+        let count = gtk::Label::builder()
+            .css_classes(["caption", "dim-label", "numeric"])
+            .width_chars(9)
+            .build();
+        let button = |icon: &str, tip: &str, action: &str| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tip)
+                .action_name(action)
+                .valign(gtk::Align::Center)
+                .css_classes(["flat"])
+                .build()
+        };
+        let row = gtk::Box::builder()
+            .spacing(6)
+            .margin_start(12)
+            .margin_end(6)
+            .margin_top(6)
+            .margin_bottom(6)
+            .build();
+        row.append(&frame);
+        row.append(&count);
+        row.append(&button(
+            "go-up-symbolic",
+            "Previous Place (Shift+Enter)",
+            "win.find-previous",
+        ));
+        row.append(&button(
+            "go-down-symbolic",
+            "Next Place (Enter)",
+            "win.find-next",
+        ));
+        row.append(&button(
+            "window-close-symbolic",
+            "Close (Escape)",
+            "win.find-close",
+        ));
+        let clamp = adw::Clamp::builder().maximum_size(760).child(&row).build();
+        let bar = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["find-bar"])
+            .build();
+        bar.append(&clamp);
+        bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let widget = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideDown)
+            .child(&bar)
+            .build();
+        FindBar {
+            widget,
+            find,
+            count,
+            origin: RefCell::default(),
+            last: RefCell::default(),
+        }
+    }
+}
+
+impl Window {
+    /// Enter, Shift+Enter and Escape in the find box; a change of its text
+    /// searches again.
+    pub(super) fn connect_find(self: &Rc<Self>) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, state| {
+            use gtk::gdk::Key;
+            let Some(this) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            match key {
+                Key::Return | Key::KP_Enter | Key::ISO_Enter => {
+                    let back = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                    this.find_step(if back { -1 } else { 1 });
+                }
+                Key::Escape => this.close_find(),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
+        self.find_bar.find.add_controller(keys);
+        let weak = Rc::downgrade(self);
+        self.find_bar.find.connect_caret_moved(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.find_changed();
+            }
+        });
+    }
+
+    /// Open the find bar (Ctrl+F): a selection within one block becomes
+    /// the find text; the search starts from the caret.
+    pub(super) fn open_find(self: &Rc<Self>) {
+        let bar = &self.find_bar;
+        *bar.origin.borrow_mut() = Some(self.editor.caret());
+        let selected = match self.editor.selection_fragment() {
+            Some(Fragment::Math(nodes)) => Some(format!(
+                "${}$",
+                typst_bridge::fragment_source(&Fragment::Math(nodes))
+            )),
+            Some(f @ Fragment::Inlines(_)) => Some(typst_bridge::fragment_source(&f)),
+            _ => None,
+        };
+        let header = format!(
+            "{}\n{}",
+            self.editor.full_header(),
+            typst_bridge::snippet_rule("black")
+        );
+        let text = selected.unwrap_or_else(|| find_source(&bar.find.document()));
+        if selected_changes(&bar.find.document(), &text, &header) {
+            let mut doc = typst_bridge::import_typ(&text);
+            doc.blocks.truncate(1);
+            if doc.blocks.is_empty() {
+                let p = doc.paragraph(vec![]);
+                doc.blocks.push(p);
+            }
+            doc.header = header;
+            bar.find.set_document(doc);
+        }
+        bar.find.set_outside_labels(self.editor.outside_labels());
+        bar.widget.set_reveal_child(true);
+        bar.find.grab_focus();
+        bar.last.replace(String::new());
+        self.find_changed();
+    }
+
+    /// Close the find bar: the shading ends, the place selected stays.
+    pub(super) fn close_find(&self) {
+        self.find_bar.widget.set_reveal_child(false);
+        self.editor.set_places(vec![]);
+        self.editor.grab_focus();
+    }
+
+    /// The find box changed: find from where the search started.
+    fn find_changed(&self) {
+        let bar = &self.find_bar;
+        let text = find_source(&bar.find.document());
+        if *bar.last.borrow() == text {
+            return;
+        }
+        bar.last.replace(text);
+        let ranges = self.find_places();
+        let origin = bar.origin.borrow().clone();
+        let at = {
+            let doc = self.editor.document();
+            let from = origin.and_then(|c| doc.doc_order(&c));
+            let starts: Vec<_> = ranges.iter().map(|a| ends(&doc, a).0).collect();
+            starts
+                .iter()
+                .position(|s| s.is_some() && *s >= from)
+                .or((!ranges.is_empty()).then_some(0))
+        };
+        self.select_place(&ranges, at);
+    }
+
+    /// Go to the next place after the caret (`delta` 1) or the one before
+    /// it (-1), around at the ends (Enter, the arrows, Ctrl+G).
+    pub(super) fn find_step(self: &Rc<Self>, delta: isize) {
+        let bar = &self.find_bar;
+        if find_source(&bar.find.document()).trim().is_empty() {
+            self.open_find();
+            return;
+        }
+        bar.widget.set_reveal_child(true);
+        let ranges = self.find_places();
+        let at = {
+            let doc = self.editor.document();
+            let caret = doc.doc_order(&self.editor.caret());
+            let spans: Vec<_> = ranges.iter().map(|a| ends(&doc, a)).collect();
+            match delta > 0 {
+                true => spans
+                    .iter()
+                    .position(|s| s.0.is_some() && s.0 >= caret)
+                    .or((!ranges.is_empty()).then_some(0)),
+                false => spans
+                    .iter()
+                    .rposition(|s| s.1.is_some() && s.1 < caret)
+                    .or(ranges.len().checked_sub(1)),
+            }
+        };
+        self.select_place(&ranges, at);
+    }
+
+    /// The places of the find box's text, shaded in the paper.
+    fn find_places(&self) -> Vec<Anchor> {
+        self.apply_block_edit();
+        let text = find_source(&self.find_bar.find.document());
+        let ranges = match replace::query(&text) {
+            Some((find, rules)) => {
+                let pairs = [Pair {
+                    find,
+                    by: String::new(),
+                }];
+                replace::places(&self.editor.document(), &pairs, rules).ranges
+            }
+            None => vec![],
+        };
+        self.editor.set_places(ranges.clone());
+        ranges
+    }
+
+    /// Select place `at` of `ranges` and say which it is.
+    fn select_place(&self, ranges: &[Anchor], at: Option<usize>) {
+        let count = &self.find_bar.count;
+        match at {
+            Some(i) => {
+                self.editor.select_anchor(ranges[i]);
+                count.set_label(&format!("{} of {}", i + 1, ranges.len()));
+            }
+            None if find_source(&self.find_bar.find.document())
+                .trim()
+                .is_empty() =>
+            {
+                count.set_label("")
+            }
+            None => count.set_label("No places"),
+        }
+    }
+}
+
+/// Where a place starts and ends in document order.
+type Ends = (Option<(usize, usize)>, Option<(usize, usize)>);
+
+fn ends(doc: &Document, place: &Anchor) -> Ends {
+    match doc.anchor_range(place) {
+        Some((start, end)) => (doc.doc_order(&start), doc.doc_order(&end)),
+        None => (None, None),
+    }
+}
+
+/// The find box's Typst.
+fn find_source(doc: &Document) -> String {
+    typst_bridge::fragment_source(&Fragment::Blocks(doc.blocks.clone()))
+}
+
+/// Whether the find box must be set anew: other text, or the paper's
+/// definitions changed.
+fn selected_changes(doc: &Document, text: &str, header: &str) -> bool {
+    doc.header != header || find_source(doc) != text
+}
+
+fn load_css() {
+    thread_local!(static LOADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    if LOADED.replace(true) {
+        return;
+    }
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
+    let css = gtk::CssProvider::new();
+    css.load_from_string(
+        ".find-bar { background: var(--view-bg-color); }
+         .find-box { background: white; color: black; border-radius: 6px;
+                     padding: 4px 8px; min-height: 28px;
+                     border: 1px solid alpha(currentColor, 0.15); }
+         .find-box:focus-within { outline: 2px solid alpha(var(--accent-color), 0.5);
+                                  outline-offset: -1px; }",
+    );
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}

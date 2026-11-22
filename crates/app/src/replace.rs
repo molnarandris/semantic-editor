@@ -7,6 +7,8 @@
 //! `$`, the shortest that lets the rest match, and the same hole in the
 //! replacement puts it back. Places do not overlap; the pairs are tried in
 //! order at each place.
+//! The find bar uses the same matching with its own [`Rules`]: no holes,
+//! spaces in formulas skipped, a formula alone found only in formulas.
 
 use std::ops::Range;
 
@@ -30,8 +32,9 @@ enum Token {
     Hole(usize),
 }
 
-/// The find text as tokens: a run of spaces is one token, `{n}` a hole.
-fn tokens(find: &str) -> Vec<Token> {
+/// The find text as tokens: a run of spaces is one token, `{n}` a hole
+/// (with `holes`).
+fn tokens(find: &str, holes: bool) -> Vec<Token> {
     let mut out = vec![];
     let mut rest = find;
     while let Some(c) = rest.chars().next() {
@@ -40,7 +43,7 @@ fn tokens(find: &str) -> Vec<Token> {
             out.push(Token::Spaces);
             continue;
         }
-        if let Some((n, len)) = hole(rest) {
+        if let Some((n, len)) = hole(rest).filter(|_| holes) {
             out.push(Token::Hole(n));
             rest = &rest[len..];
             continue;
@@ -60,6 +63,62 @@ fn hole(s: &str) -> Option<(usize, usize)> {
     Some((n, digits + 2))
 }
 
+/// How find texts are matched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// `{1}`, `{2}`, … are holes (Claude's replacements), else plain text.
+    pub holes: bool,
+    /// Spaces inside the paper's formulas may be skipped (`a+b` finds
+    /// `a + b`).
+    pub math_spaces: bool,
+    /// Places only inside formulas (a formula alone in the find box).
+    pub in_math: bool,
+}
+
+/// The rules of Claude's replacements.
+pub const CLAUDE: Rules = Rules {
+    holes: true,
+    math_spaces: false,
+    in_math: false,
+};
+
+/// The rules of the find bar: no holes, the exact spacing does not matter.
+pub const FIND: Rules = Rules {
+    holes: false,
+    math_spaces: true,
+    in_math: false,
+};
+
+/// What the find box's Typst searches for: a formula alone (`$x^2$`)
+/// finds its inside in formulas only; `None` for an empty box.
+pub fn query(typst: &str) -> Option<(String, Rules)> {
+    let text = typst.trim();
+    // No `$` inside but escaped ones.
+    let lone = |inner: &&str| {
+        let mut escaped = false;
+        inner.chars().all(|c| {
+            let ok = c != '$' || escaped;
+            escaped = c == '\\' && !escaped;
+            ok
+        })
+    };
+    let formula = text
+        .strip_prefix('$')
+        .and_then(|t| t.strip_suffix('$'))
+        .filter(lone);
+    match formula.map(str::trim) {
+        Some(inner) if !inner.is_empty() => Some((
+            inner.to_string(),
+            Rules {
+                in_math: true,
+                ..FIND
+            },
+        )),
+        _ if text.is_empty() => None,
+        _ => Some((text.to_string(), FIND)),
+    }
+}
+
 /// A place found in a text: which pair, its byte range and what replaces
 /// it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,19 +129,25 @@ pub struct Found {
 }
 
 /// The places of `pairs` in `text`, in order.
-pub fn find_in(text: &str, pairs: &[Pair]) -> Vec<Found> {
+pub fn find_in(text: &str, pairs: &[Pair], rules: Rules) -> Vec<Found> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let m = Matcher {
+        math: math_flags(&chars),
+        chars,
+        rules,
+    };
+    let chars = &m.chars;
     let offset = |j: usize| chars.get(j).map_or(text.len(), |&(i, _)| i);
-    let patterns: Vec<Vec<Token>> = pairs.iter().map(|p| tokens(&p.find)).collect();
+    let patterns: Vec<Vec<Token>> = pairs.iter().map(|p| tokens(&p.find, rules.holes)).collect();
     let mut out = vec![];
     let mut j = 0;
     'places: while j < chars.len() {
         for (k, pattern) in patterns.iter().enumerate() {
             let mut holes = vec![];
-            let Some(end) = matches(pattern, &chars, j, &mut holes) else {
+            let Some(end) = m.matches(pattern, j, j, &mut holes) else {
                 continue;
             };
-            if end == j {
+            if end == j || rules.in_math && !m.math[j..end].iter().all(|&x| x) {
                 continue;
             }
             let piece = |n: usize| {
@@ -91,10 +156,14 @@ pub fn find_in(text: &str, pairs: &[Pair]) -> Vec<Found> {
                     .find(|&&(m, _, _)| m == n)
                     .map(|&(_, a, b)| &text[offset(a)..offset(b)])
             };
+            let by = match rules.holes {
+                true => fill(&pairs[k].by, piece),
+                false => pairs[k].by.clone(),
+            };
             out.push(Found {
                 pair: k,
                 range: offset(j)..offset(end),
-                by: fill(&pairs[k].by, piece),
+                by,
             });
             j = end;
             continue 'places;
@@ -104,70 +173,111 @@ pub fn find_in(text: &str, pairs: &[Pair]) -> Vec<Found> {
     out
 }
 
-/// Where `pattern` matching from char `j` ends, the holes it set (number,
-/// start, end) in `holes`.
-fn matches(
-    pattern: &[Token],
-    chars: &[(usize, char)],
-    j: usize,
-    holes: &mut Vec<(usize, usize, usize)>,
-) -> Option<usize> {
-    let Some((&token, rest)) = pattern.split_first() else {
-        return Some(j);
-    };
-    match token {
-        Token::Char(c) => match chars.get(j) {
-            Some(&(_, d)) if d == c => matches(rest, chars, j + 1, holes),
-            _ => None,
-        },
-        Token::Spaces => {
-            let run = chars[j.min(chars.len())..]
-                .iter()
-                .take_while(|(_, c)| c.is_whitespace())
-                .count();
-            (0..=run)
-                .rev()
-                .find_map(|n| matches(rest, chars, j + n, holes))
-        }
-        // The same hole again: the same text.
-        Token::Hole(n) if holes.iter().any(|h| h.0 == n) => {
-            let &(_, a, b) = holes.iter().find(|h| h.0 == n)?;
-            let same = (0..b - a).all(|k| chars.get(j + k).map(|c| c.1) == Some(chars[a + k].1));
-            match same {
-                true => matches(rest, chars, j + b - a, holes),
-                false => None,
+/// For each char, whether it is inside a formula (between `$`s, not
+/// counting them; an escaped `\$` is no `$`).
+fn math_flags(chars: &[(usize, char)]) -> Vec<bool> {
+    let mut out = Vec::with_capacity(chars.len());
+    let (mut inside, mut escaped) = (false, false);
+    for &(_, c) in chars {
+        match c {
+            '$' if !escaped => {
+                out.push(false);
+                inside = !inside;
             }
+            _ => out.push(inside),
         }
-        Token::Hole(n) => {
-            let mut open = vec![];
-            let mut e = j;
-            while let Some(&(_, c)) = chars.get(e) {
-                match c {
-                    '$' | NESTED => return None,
-                    '\\' => e += 1,
-                    '(' | '[' | '{' => open.push(c),
-                    ')' | ']' | '}' => {
-                        let expected = match c {
-                            ')' => '(',
-                            ']' => '[',
-                            _ => '{',
-                        };
-                        if open.pop() != Some(expected) {
-                            return None;
+        escaped = c == '\\' && !escaped;
+    }
+    out
+}
+
+/// A text to match in, with how.
+struct Matcher {
+    chars: Vec<(usize, char)>,
+    math: Vec<bool>,
+    rules: Rules,
+}
+
+impl Matcher {
+    /// Where `pattern` matching from char `j` ends (the place starting at
+    /// `start`), the holes it set (number, start, end) in `holes`.
+    fn matches(
+        &self,
+        pattern: &[Token],
+        start: usize,
+        mut j: usize,
+        holes: &mut Vec<(usize, usize, usize)>,
+    ) -> Option<usize> {
+        let chars = &self.chars;
+        let Some((&token, rest)) = pattern.split_first() else {
+            return Some(j);
+        };
+        match token {
+            Token::Char(c) => {
+                // Spaces in a formula, not at the place's start.
+                while self.rules.math_spaces
+                    && j > start
+                    && self.math.get(j) == Some(&true)
+                    && chars[j].1.is_whitespace()
+                    && chars[j].1 != c
+                {
+                    j += 1;
+                }
+                match chars.get(j) {
+                    Some(&(_, d)) if d == c => self.matches(rest, start, j + 1, holes),
+                    _ => None,
+                }
+            }
+            Token::Spaces => {
+                let run = chars[j.min(chars.len())..]
+                    .iter()
+                    .take_while(|(_, c)| c.is_whitespace())
+                    .count();
+                (0..=run)
+                    .rev()
+                    .find_map(|n| self.matches(rest, start, j + n, holes))
+            }
+            // The same hole again: the same text.
+            Token::Hole(n) if holes.iter().any(|h| h.0 == n) => {
+                let &(_, a, b) = holes.iter().find(|h| h.0 == n)?;
+                let same =
+                    (0..b - a).all(|k| chars.get(j + k).map(|c| c.1) == Some(chars[a + k].1));
+                match same {
+                    true => self.matches(rest, start, j + b - a, holes),
+                    false => None,
+                }
+            }
+            Token::Hole(n) => {
+                let mut open = vec![];
+                let mut e = j;
+                while let Some(&(_, c)) = chars.get(e) {
+                    match c {
+                        '$' | NESTED => return None,
+                        '\\' => e += 1,
+                        '(' | '[' | '{' => open.push(c),
+                        ')' | ']' | '}' => {
+                            let expected = match c {
+                                ')' => '(',
+                                ']' => '[',
+                                _ => '{',
+                            };
+                            if open.pop() != Some(expected) {
+                                return None;
+                            }
                         }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                e = (e + 1).min(chars.len());
-                if open.is_empty() {
-                    holes.push((n, j, e));
-                    if let Some(end) = matches(rest, chars, e, holes) {
-                        return Some(end);
+                    e = (e + 1).min(chars.len());
+                    if open.is_empty() {
+                        holes.push((n, j, e));
+                        if let Some(end) = self.matches(rest, start, e, holes) {
+                            return Some(end);
+                        }
+                        holes.pop();
                     }
-                    holes.pop();
                 }
+                None
             }
-            None
         }
     }
 }
@@ -225,7 +335,7 @@ impl Places {
 
 /// The places of `pairs` in `doc`'s blocks (not in its header, code,
 /// drawings, pictures, the bibliography or the title block).
-pub fn places(doc: &Document, pairs: &[Pair]) -> Places {
+pub fn places(doc: &Document, pairs: &[Pair], rules: Rules) -> Places {
     let mut out = Places {
         counts: vec![0; pairs.len()],
         ..Places::default()
@@ -248,7 +358,7 @@ pub fn places(doc: &Document, pairs: &[Pair]) -> Places {
                     own.replace_range(a..b, &NESTED.to_string().repeat(b - a));
                 }
             }
-            let mut places = find_in(&own, pairs);
+            let mut places = find_in(&own, pairs, rules);
             if places.is_empty() {
                 continue;
             }
@@ -400,7 +510,7 @@ mod tests {
 
     fn replaced(text: &str, pairs: &[Pair]) -> String {
         let mut out = text.to_string();
-        for p in find_in(text, pairs).iter().rev() {
+        for p in find_in(text, pairs, CLAUDE).iter().rev() {
             out.replace_range(p.range.clone(), &p.by);
         }
         out
@@ -423,12 +533,48 @@ mod tests {
         assert_eq!(replaced(r"\^(\()", &hat), r"hat(\()");
     }
 
+    /// The find bar's rules: spaces in formulas do not matter, braces are
+    /// plain text, and a formula alone finds only inside formulas.
+    #[test]
+    fn find_rules() {
+        let ranges = |text: &str, find: &str, rules: Rules| -> Vec<Range<usize>> {
+            find_in(text, &[pair(find, "")], rules)
+                .into_iter()
+                .map(|f| f.range)
+                .collect()
+        };
+        assert_eq!(ranges("$a + b$ and a+b", "a+b", FIND), [1..6, 12..15]);
+        assert!(ranges("$a + b$", "a+b", CLAUDE).is_empty());
+        assert_eq!(ranges("$ a+b $", "a + b", FIND), vec![(2..5)]);
+        assert_eq!(ranges("x {1} x", "{1}", FIND), vec![(2..5)]);
+        let math = Rules {
+            in_math: true,
+            ..FIND
+        };
+        assert_eq!(ranges("x and $x^2 + x$", "x", math), [7..8, 13..14]);
+        assert!(ranges(r"\$x\$ $y$", "x", math).is_empty());
+    }
+
+    /// The find box's Typst: a formula alone searches inside formulas.
+    #[test]
+    fn find_queries() {
+        let math = Rules {
+            in_math: true,
+            ..FIND
+        };
+        assert_eq!(query(" $ x^2 $ "), Some(("x^2".into(), math)));
+        assert_eq!(query("$a$ or $b$"), Some(("$a$ or $b$".into(), FIND)));
+        assert_eq!(query("costs \\$5"), Some(("costs \\$5".into(), FIND)));
+        assert_eq!(query("  "), None);
+        assert_eq!(query("$$"), Some(("$$".into(), FIND)));
+    }
+
     /// Places do not overlap, the first pair wins at a place, and a
     /// replacement is not searched again.
     #[test]
     fn places_in_order() {
         let pairs = [pair("ab", "b"), pair("b", "ab")];
-        let found = find_in("abb", &pairs);
+        let found = find_in("abb", &pairs, CLAUDE);
         assert_eq!(
             found
                 .iter()
@@ -437,7 +583,7 @@ mod tests {
             [(0, 0..2), (1, 2..3)]
         );
         assert_eq!(replaced("abb", &pairs), "bab");
-        assert!(find_in("x", &[pair(" ", "y")]).is_empty());
+        assert!(find_in("x", &[pair(" ", "y")], CLAUDE).is_empty());
     }
 
     /// The places in a document: nested blocks on their own, a theorem's
@@ -448,7 +594,7 @@ mod tests {
         let doc = typst_bridge::import_typ(
             "#lemma[Of $tilde(x)$][\n  Let $tilde(y)$.\n]\n\nNo.\n\n- $tilde(z)$\n\n#figure(image(\"a.png\"), caption: [$tilde(w)$])",
         );
-        let places = places(&doc, &[pair("tilde({1})", "{1}'")]);
+        let places = places(&doc, &[pair("tilde({1})", "{1}'")], CLAUDE);
         assert_eq!(places.counts, [4]);
         assert_eq!(places.blocks, 4);
         let new: Vec<_> = places
@@ -476,7 +622,7 @@ mod tests {
             [Anchor::Range { start, end, .. }] => (start, end),
             _ => panic!("{places:?}"),
         };
-        let (start, end) = ends(&places(&doc, &[pair("all", "every")]));
+        let (start, end) = ends(&places(&doc, &[pair("all", "every")], CLAUDE));
         let text = doc.inline(start.node).map(|i| &i.kind);
         let Some(model::Inline::Text(text)) = text else {
             panic!("{text:?}");
@@ -487,7 +633,7 @@ mod tests {
             .take(end.offset - start.offset)
             .collect();
         assert_eq!((end.node, chars.as_str()), (start.node, "all"));
-        let (start, end) = ends(&places(&doc, &[pair("hat({1})", "{1}")]));
+        let (start, end) = ends(&places(&doc, &[pair("hat({1})", "{1}")], CLAUDE));
         assert_eq!((end.node, end.offset), (start.node, start.offset + 1));
         let row = doc.find_row(start.node).unwrap();
         let hat = typst_bridge::serialize_math_node(&row.nodes[start.offset]);

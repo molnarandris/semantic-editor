@@ -171,6 +171,11 @@ impl SemEditor {
         added
     }
 
+    /// What the selection covers (text, part of a formula or blocks).
+    pub fn selection_fragment(&self) -> Option<model::Fragment> {
+        self.imp().editor.borrow().selection_fragment()
+    }
+
     /// The selection as Typst, as Copy puts it on the clipboard.
     pub fn selection_source(&self) -> Option<String> {
         let fragment = self.imp().editor.borrow().selection_fragment()?;

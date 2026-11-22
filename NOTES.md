@@ -265,6 +265,17 @@ Learned the hard way (blurry text that Typesetter did not have):
   place runs from the first position at or after its start to the last at or
   before its end. The widget shades them with the open remarks (`set_places`);
   points survive edits elsewhere, and every Previous/Next finds the places again.
+- **The find bar reuses Claude's replacement matcher** (`replace::Rules`): no holes,
+  and spaces inside the paper's formulas may be skipped (a char is in a formula
+  between unescaped `$`s, `math_flags`), never at a place's start. A formula alone
+  in the find box is searched without its `$`s, places only inside formulas. The
+  find box is a fitted `SemEditor` with the paper's full header and `snippet_rule`
+  on white; its Typst is compared on every `caret-moved` and searched when it
+  changed. Typing selects the first place at or after the caret when the bar
+  opened; Next/Previous compare with the caret in document order (`doc_order`), so
+  after an edit in the paper they go on from there. Not seen under Broadway: a
+  screenshot with the bar open fails there ("nothing rendered"), like the remarks
+  sidebar's fitted editors.
 - **A caret move skips the search for blocks to compile** (`after_move`, `Moved`
   in `input.rs`): that search builds every block's source (~10 ms on the sample in
   a debug build, more in a long paper), and a held arrow key's auto-repeat outran
