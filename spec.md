@@ -32,7 +32,8 @@ is typed and shown.**
   source is always derived from it.
 - The GTK main thread never waits for a compile.
 - No new keyboard shortcuts for new features: menus and sidebars instead (the user's
-  choice). Existing keys stay.
+  choice). Existing keys stay. Exception (the user's): find and replace takes the
+  usual text-editor keys.
 
 ## Architecture
 
@@ -237,6 +238,30 @@ structure as soon as it is unambiguous.
       says which.
     - The places are found again when shown and at Apply (the paper may have
       changed since the answer); the counts follow.
+- **Find and replace**, as in text editors: Ctrl+F opens a search bar at the top
+  of the paper's pane (between the header bar and the paper) with the find box
+  focused; Ctrl+H opens it with the replace box too. A selection within one block
+  when it opens becomes the find text.
+  - Both boxes are the paper's editor with one paragraph each, as a remark card's
+    text is: text, formulas (`$` as in the paper), the paper's functions, typeset.
+  - Matching is on the paper's Typst, as for Claude's replacements (each block, its
+    title or caption, not across blocks, not the header or code), case-sensitive;
+    the exact spacing does not matter: a space in the find text matches any spaces
+    and line breaks or none, and spaces inside the paper's formulas are skipped
+    (`a+b` finds `a + b`). A formula alone in the find box matches inside formulas,
+    also as part of a larger one (`$x^2$` finds it in `$a + x^2$`), never in
+    text; text matches text and formulas as written. No holes: `{1}` is literal.
+  - While typing, every place is shaded in the paper (as a remark's range) and the
+    first one at or after the caret is selected and scrolled to; the focus stays
+    in the box. The bar says "3 of 17" or "No places".
+  - Enter or ↓ goes to the next place, Shift+Enter or ↑ to the previous one,
+    around at the ends; Ctrl+G and Shift+Ctrl+G do too, also from the paper.
+  - Replace replaces the selected place by the replace box's Typst (a formula
+    alone in both boxes: inside the formula) and selects the next; Replace All
+    replaces them all in one undo step and says how many. Blocks whose new Typst
+    does not import keep their old text, and the bar says how many.
+  - Escape or × closes the bar: the shading ends, the last place stays selected
+    and the focus goes back to the paper.
 - Problems: Next Problem visits blocks that fail, broken references and duplicate
   labels.
 - Dialogs edit the header, code, diagrams, the bibliography and the title fields,

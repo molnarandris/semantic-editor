@@ -47,6 +47,11 @@ From the user's list of 2026-11-15, one group at a time:
     non-trivial locations as well". Spec (`#replace`, spec.md Places for
     Claude) OK'd. The card with counts and Apply All: tested OK. Show
     Places with Previous and Next: done, awaiting the user's test.
+14. "Add normal find/replace feature as well … as in normal text editors:
+    Ctrl+F opens search bar … on the top of the window (middle pane). Match
+    formulas as well. The exact spacing should not matter. Also the search
+    should also be displayed with the typst renderer." Spec written (spec.md
+    App, Find and replace), awaiting the user's OK.
 
 Then the planned features:
 
