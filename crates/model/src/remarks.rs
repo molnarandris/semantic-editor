@@ -180,12 +180,18 @@ impl Document {
     /// The caret positions a range remark spans, `None` for a whole block
     /// or a detached remark.
     pub fn remark_range(&self, remark: &Remark) -> Option<(CursorPath, CursorPath)> {
+        self.anchor_range(&remark.anchor)
+    }
+
+    /// The caret positions a range spans, `None` for a whole block or a
+    /// range whose ends are gone.
+    pub fn anchor_range(&self, anchor: &Anchor) -> Option<(CursorPath, CursorPath)> {
         let Anchor::Range {
             block,
             start,
             end_block,
             end,
-        } = remark.anchor
+        } = *anchor
         else {
             return None;
         };

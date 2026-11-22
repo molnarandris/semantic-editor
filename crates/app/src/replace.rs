@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use model::{Block, BlockNode, Document, NodeId};
+use model::{Anchor, Block, BlockNode, Document, NodeId, Point};
 use typst_bridge::Style;
 
 /// One pair of a replacement: what to find, what to replace it by.
@@ -212,6 +212,9 @@ pub struct Places {
     /// The blocks to replace: those with places, but not inside another
     /// one (that is replaced with them), a caption's figure for a caption.
     pub changes: Vec<Change>,
+    /// The places as ranges of the paper, in order, to show them; a place
+    /// with no text or formula in it (in a label) has none.
+    pub ranges: Vec<Anchor>,
 }
 
 impl Places {
@@ -256,8 +259,12 @@ pub fn places(doc: &Document, pairs: &[Pair]) -> Places {
             out.blocks += 1;
             found.push((parent, block, places));
         }
+        let mut all: Vec<&Found> = found.iter().flat_map(|f| &f.2).collect();
+        all.sort_by_key(|p| p.range.start);
+        if !all.is_empty() {
+            out.ranges.extend(ranges(doc, top, &map, &all));
+        }
         // Replace the outermost blocks with places, with all inside them.
-        let all: Vec<&Found> = found.iter().flat_map(|f| &f.2).collect();
         let mut covered: Vec<Range<usize>> = vec![];
         for (parent, block, _) in &found {
             let block = match (&block.kind, parent) {
@@ -298,6 +305,72 @@ pub fn places(doc: &Document, pairs: &[Pair]) -> Places {
         }
     }
     out
+}
+
+/// The places in top-level block `top` (serialized with `map`) as
+/// ranges: from the first caret position at or after a place's start to the
+/// last one at or before its end.
+fn ranges(
+    doc: &Document,
+    top: &BlockNode,
+    map: &typst_bridge::SpanMap,
+    places: &[&Found],
+) -> Vec<Anchor> {
+    // Each position, where it is as a start and as an end.
+    let ends: Vec<(usize, usize, Point)> = doc
+        .positions(top)
+        .iter()
+        .filter_map(|c| {
+            let point = doc.point_at(c)?;
+            let (start, end) = byte_of(doc, map, point)?;
+            Some((start, end, point))
+        })
+        .collect();
+    let mut out = vec![];
+    for place in places {
+        let (a, b) = (place.range.start, place.range.end);
+        let start = ends
+            .iter()
+            .filter(|e| e.0 >= a)
+            .min_by_key(|e| e.0)
+            .map(|e| (e.0, e.2));
+        let end = ends
+            .iter()
+            .filter(|e| e.1 <= b)
+            .max_by_key(|e| e.1)
+            .map(|e| (e.1, e.2));
+        if let (Some((i, start)), Some((j, end))) = (start, end)
+            && i < j
+        {
+            out.push(Anchor::Range {
+                block: top.id,
+                start,
+                end_block: top.id,
+                end,
+            });
+        }
+    }
+    out
+}
+
+/// Where caret point `p` is in a block's Typst serialized with `map`, as
+/// the start and as the end of a range: in a text, before its char (both);
+/// in a formula, before the node after it and after the node before it
+/// (spaces between nodes are in neither).
+fn byte_of(doc: &Document, map: &typst_bridge::SpanMap, p: Point) -> Option<(usize, usize)> {
+    if let Some(byte) = map.text_byte_of(p.node, p.offset) {
+        return Some((byte, byte));
+    }
+    let row = doc.find_row(p.node)?;
+    let around = map.range(row.id);
+    let after = row.nodes.get(p.offset).and_then(|n| map.range(n.id));
+    let before = p
+        .offset
+        .checked_sub(1)
+        .and_then(|k| map.range(row.nodes.get(k)?.id));
+    let start = after.as_ref().or(around.as_ref())?.start;
+    let end = before.as_ref().or(around.as_ref())?;
+    Some((start, if before.is_some() { end.end } else { end.start }))
 }
 
 /// Whether a block's own Typst is searched: text and formulas, with the
@@ -391,5 +464,33 @@ mod tests {
         assert!(places.changes[0].new.contains("Of $x'$"));
         assert!(places.changes[0].new.contains("Let $y'$."));
         assert!(places.changes[2].new.contains("caption: [$w'$]"));
+        assert_eq!(places.ranges.len(), 4);
+    }
+
+    /// A place as a range of the paper: in text, from its first char to
+    /// after its last; in a formula, over its nodes.
+    #[test]
+    fn places_as_ranges() {
+        let doc = typst_bridge::import_typ("Let all $a + hat(b) + c$ be.");
+        let ends = |places: &Places| match places.ranges[..] {
+            [Anchor::Range { start, end, .. }] => (start, end),
+            _ => panic!("{places:?}"),
+        };
+        let (start, end) = ends(&places(&doc, &[pair("all", "every")]));
+        let text = doc.inline(start.node).map(|i| &i.kind);
+        let Some(model::Inline::Text(text)) = text else {
+            panic!("{text:?}");
+        };
+        let chars: String = text
+            .chars()
+            .skip(start.offset)
+            .take(end.offset - start.offset)
+            .collect();
+        assert_eq!((end.node, chars.as_str()), (start.node, "all"));
+        let (start, end) = ends(&places(&doc, &[pair("hat({1})", "{1}")]));
+        assert_eq!((end.node, end.offset), (start.node, start.offset + 1));
+        let row = doc.find_row(start.node).unwrap();
+        let hat = typst_bridge::serialize_math_node(&row.nodes[start.offset]);
+        assert!(hat.contains("hat"), "{hat}");
     }
 }

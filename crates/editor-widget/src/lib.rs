@@ -194,6 +194,21 @@ impl SemEditor {
         self.imp().select_remark(id);
     }
 
+    /// Select a range of the paper (or go to a block) and show it.
+    pub fn select_anchor(&self, anchor: model::Anchor) {
+        self.imp().select_anchor(anchor);
+    }
+
+    /// Shade these ranges as remarks' are (a replacement's places); empty
+    /// to stop.
+    pub fn set_places(&self, places: Vec<model::Anchor>) {
+        let imp = self.imp();
+        if *imp.places.borrow() != places {
+            *imp.places.borrow_mut() = places;
+            self.queue_draw();
+        }
+    }
+
     /// What remark `id`'s quotation depends on, to redo it only when
     /// this changes (see [`Self::remark_quote`]).
     pub fn remark_quote_key(&self, id: u64) -> Option<Vec<u64>> {

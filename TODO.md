@@ -45,8 +45,8 @@ From the user's list of 2026-11-15, one group at a time:
 13. Claude fixes an edit repeated in many places without a card (and tokens)
     per place: "search and replace … somewhat intelligent, and finding
     non-trivial locations as well". Spec (`#replace`, spec.md Places for
-    Claude) OK'd. The card with counts and Apply All: done, awaiting the
-    user's test. Next: Show Places.
+    Claude) OK'd. The card with counts and Apply All: tested OK. Show
+    Places with Previous and Next: done, awaiting the user's test.
 
 Then the planned features:
 

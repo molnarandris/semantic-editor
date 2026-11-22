@@ -237,6 +237,9 @@ pub struct SemEditor {
     sel_popup: RefCell<Option<gtk::Popover>>,
     sel_key: RefCell<Option<(CursorPath, CursorPath)>>,
     sel_timer: RefCell<Option<glib::SourceId>>,
+    /// Places shaded as remarks' ranges are (those of a replacement from
+    /// Claude, while shown).
+    pub(crate) places: RefCell<Vec<model::Anchor>>,
 
     hadjustment: RefCell<Option<gtk::Adjustment>>,
     vadjustment: RefCell<Option<gtk::Adjustment>>,
@@ -681,6 +684,13 @@ impl SemEditor {
     /// Select remark `id`'s text (or go to its block) and show it.
     pub(crate) fn select_remark(&self, id: u64) {
         if self.editor.borrow_mut().select_remark(id) {
+            self.goal_x.set(None);
+            self.after_jump();
+        }
+    }
+
+    pub(crate) fn select_anchor(&self, anchor: model::Anchor) {
+        if self.editor.borrow_mut().select_anchor(anchor) {
             self.goal_x.set(None);
             self.after_jump();
         }

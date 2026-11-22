@@ -357,7 +357,27 @@ impl Window {
             }),
         });
         let (find, apply) = (Rc::downgrade(self), Rc::downgrade(self));
+        let (show, hide) = (Rc::downgrade(self), Rc::downgrade(self));
         self.chat.connect_replacements(chat::ReplaceHooks {
+            show: Box::new(move |pairs, at| {
+                let Some(this) = show.upgrade() else {
+                    return 0;
+                };
+                this.apply_block_edit();
+                let ranges = crate::replace::places(&this.editor.document(), pairs).ranges;
+                let n = ranges.len();
+                if let Some(i) = at.filter(|_| n > 0) {
+                    this.editor
+                        .select_anchor(ranges[i.rem_euclid(n as isize) as usize]);
+                }
+                this.editor.set_places(ranges);
+                n
+            }),
+            hide: Box::new(move || {
+                if let Some(this) = hide.upgrade() {
+                    this.editor.set_places(vec![]);
+                }
+            }),
             find: Box::new(move |pairs| match find.upgrade() {
                 Some(this) => {
                     this.apply_block_edit();

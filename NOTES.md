@@ -258,6 +258,13 @@ Learned the hard way (blurry text that Typesetter did not have):
   (`typst_bridge::parses`) and calls `Editor::replace_each`: one
   `replace_blocks` per block, the later ones `Last::Chained` into the first's
   undo step.
+  Show Places turns each place into a remark-style `Anchor::Range` of points: a
+  caret position's byte offset comes from the span map (a text's char offsets;
+  in a formula the start of the node after it as a range's start, the end of the
+  node before it as an end, since spaces between nodes belong to neither), and a
+  place runs from the first position at or after its start to the last at or
+  before its end. The widget shades them with the open remarks (`set_places`);
+  points survive edits elsewhere, and every Previous/Next finds the places again.
 - **A caret move skips the search for blocks to compile** (`after_move`, `Moved`
   in `input.rs`): that search builds every block's source (~10 ms on the sample in
   a debug build, more in a long paper), and a held arrow key's auto-repeat outran

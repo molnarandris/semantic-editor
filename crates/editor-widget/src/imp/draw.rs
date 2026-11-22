@@ -152,7 +152,8 @@ impl SemEditor {
 
     /// Open remarks, under the text: a range is shaded yellow; every remark
     /// gets a yellow bar in the paper's left margin (a range's beside its
-    /// lines, a whole block's beside the block).
+    /// lines, a whole block's beside the block). A replacement's places
+    /// shown are drawn as ranges.
     pub(super) fn snapshot_remarks(&self, snapshot: &gtk::Snapshot, x0: f64, scroll: f64) {
         let zoom = self.zoom.get();
         let shade = REMARK_SHADE;
@@ -171,6 +172,8 @@ impl SemEditor {
                     (model::Anchor::Range { .. }, None) => {}
                 }
             }
+            let places = self.places.borrow();
+            ranges.extend(places.iter().filter_map(|a| doc.anchor_range(a)));
             (ranges, blocks)
         };
         // Every remark gets a bar in the margin: a range beside its lines.

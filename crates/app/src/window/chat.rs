@@ -11,8 +11,8 @@
 //! shows as a card with Go There and Add; nothing is added without Add. A
 //! change (`#change(block: N)[…]`) shows as a card with Go There and Apply;
 //! nothing changes without Apply. A replacement (`#replace(about: "…",
-//! (`find`, `by`))`) shows as a card with the places each pair finds and
-//! Apply All. Copy puts an answer's Typst on the clipboard. The
+//! (`find`, `by`))`) shows as a card with the places each pair finds, Show
+//! Places (shaded in the paper, Previous and Next) and Apply All. Copy puts an answer's Typst on the clipboard. The
 //! conversation is not kept: it ends with the window or the document.
 
 use std::cell::{Cell, RefCell};
@@ -71,6 +71,11 @@ pub struct ChangeHooks {
 
 /// A replacement's places in the paper now.
 type FindPlaces = dyn Fn(&[Pair]) -> Places;
+/// Shade a replacement's places in the paper (found again), and select
+/// place `i` (counted around, `-1` the last) if given: how many there are.
+type ShowPlaces = dyn Fn(&[Pair], Option<isize>) -> usize;
+/// Puts a card back as it was.
+type Reset = Box<dyn Fn()>;
 /// Replace a replacement's places: what came of it.
 type ApplyReplacement = dyn Fn(&[Pair]) -> Applied;
 
@@ -89,6 +94,10 @@ pub struct ReplaceHooks {
     pub find: Box<FindPlaces>,
     /// Replace them all in one edit: what came of it.
     pub apply: Box<ApplyReplacement>,
+    /// Shade its places in the paper, and select one.
+    pub show: Box<ShowPlaces>,
+    /// Stop shading places.
+    pub hide: Box<dyn Fn()>,
 }
 
 /// A place of the paper an answer points at.
@@ -136,6 +145,8 @@ pub struct ChatPane {
     remark_hooks: RefCell<Option<Rc<RemarkHooks>>>,
     change_hooks: RefCell<Option<Rc<ChangeHooks>>>,
     replace_hooks: RefCell<Option<Rc<ReplaceHooks>>>,
+    /// Puts the card whose places are shown back to Show Places.
+    shown_places: Rc<RefCell<Option<Reset>>>,
 }
 
 impl ChatPane {
@@ -283,6 +294,7 @@ impl ChatPane {
             remark_hooks: RefCell::default(),
             change_hooks: RefCell::default(),
             replace_hooks: RefCell::default(),
+            shown_places: Rc::default(),
         });
 
         let weak = Rc::downgrade(&this);
@@ -382,9 +394,20 @@ impl ChatPane {
             self.list.remove(&child);
         }
         self.answers.borrow_mut().clear();
+        self.hide_places();
         self.list.append(&self.empty);
         self.empty.set_visible(true);
         self.messages.borrow_mut().clear();
+    }
+
+    /// Stop shading a replacement's places, if any are.
+    fn hide_places(&self) {
+        if let Some(reset) = self.shown_places.take() {
+            reset();
+        }
+        if let Some(hooks) = self.replace_hooks.borrow().as_ref() {
+            (hooks.hide)();
+        }
     }
 
     /// What the next question is about (the selection), shown above the
@@ -830,9 +853,10 @@ impl ChatPane {
     }
 
     /// A replacement Claude proposes, as a card: what it does, each pair
-    /// (find → replace by) with how many places it finds, the total and
-    /// Apply All, which then says how many places it replaced and which
-    /// blocks it kept (their new Typst does not import).
+    /// (find → replace by) with how many places it finds, the total, Show
+    /// Places (shades them in the paper and adds Previous and Next; one
+    /// card's at a time) and Apply All, which then says how many places it
+    /// replaced and which blocks it kept (their new Typst does not import).
     fn replacement(&self, about: &str, pairs: Vec<Pair>) -> gtk::Box {
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -890,6 +914,9 @@ impl ChatPane {
             count(total, "place", "places"),
             count(places.blocks, "block", "blocks")
         )));
+        let pairs = Rc::new(pairs);
+        let places_row = self.places_row(&hooks, &pairs);
+        inner.insert_child_after(&places_row, Some(&row));
         let apply = gtk::Button::builder()
             .label("Apply All")
             .tooltip_text("Replace All in the Paper")
@@ -897,7 +924,19 @@ impl ChatPane {
             .css_classes(["caption"])
             .build();
         let follow = self.follow.clone();
+        let shown = self.shown_places.clone();
         apply.connect_clicked(move |apply| {
+            // Its places go with it.
+            if places_row
+                .last_child()
+                .is_some_and(|next| next.is_visible())
+            {
+                if let Some(reset) = shown.take() {
+                    reset();
+                }
+                (hooks.hide)();
+            }
+            places_row.set_visible(false);
             let (Some(row), Some(inner)) = (
                 apply.parent().and_downcast::<gtk::Box>(),
                 apply
@@ -944,6 +983,71 @@ impl ChatPane {
         });
         row.append(&apply);
         card
+    }
+
+    /// A replacement card's Show Places with Previous and Next (shown
+    /// with the places), which select its places in turn.
+    fn places_row(&self, hooks: &Rc<ReplaceHooks>, pairs: &Rc<Vec<Pair>>) -> gtk::Box {
+        let show = gtk::Button::builder()
+            .label("Show Places")
+            .tooltip_text("Shade the Places in the Paper")
+            .css_classes(["flat", "caption"])
+            .build();
+        let step = |icon: &str, tip: &str| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tip)
+                .visible(false)
+                .css_classes(["flat", "caption"])
+                .build()
+        };
+        let previous = step("go-up-symbolic", "Previous Place");
+        let next = step("go-down-symbolic", "Next Place");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        row.append(&show);
+        row.append(&previous);
+        row.append(&next);
+        // The place selected last.
+        let at: Rc<Cell<Option<isize>>> = Rc::default();
+        let reset = {
+            let (show, previous, next, at) =
+                (show.clone(), previous.clone(), next.clone(), at.clone());
+            move || {
+                show.set_label("Show Places");
+                show.set_tooltip_text(Some("Shade the Places in the Paper"));
+                previous.set_visible(false);
+                next.set_visible(false);
+                at.set(None);
+            }
+        };
+        let shown = self.shown_places.clone();
+        let (h, p) = (hooks.clone(), pairs.clone());
+        let (prev, nxt) = (previous.clone(), next.clone());
+        show.connect_clicked(move |show| {
+            let showing = nxt.is_visible();
+            if let Some(reset) = shown.take() {
+                reset();
+            }
+            if showing {
+                (h.hide)();
+                return;
+            }
+            (h.show)(&p, None);
+            show.set_label("Hide Places");
+            show.set_tooltip_text(Some("Stop Shading the Places"));
+            prev.set_visible(true);
+            nxt.set_visible(true);
+            *shown.borrow_mut() = Some(Box::new(reset.clone()));
+        });
+        for (button, delta) in [(previous, -1), (next, 1)] {
+            let (h, p, at) = (hooks.clone(), pairs.clone(), at.clone());
+            button.connect_clicked(move |_| {
+                let i = at.get().map_or(delta.min(0), |i| i + delta);
+                let n = (h.show)(&p, Some(i)) as isize;
+                at.set((n > 0).then(|| i.rem_euclid(n)));
+            });
+        }
+        row
     }
 
     /// A read-only editor showing an answer's Typst with the paper's

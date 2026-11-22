@@ -984,13 +984,19 @@ impl Editor {
         let Some(remark) = self.doc.remarks.iter().find(|r| r.id == id) else {
             return false;
         };
-        match self.doc.remark_range(remark) {
+        self.select_anchor(remark.anchor)
+    }
+
+    /// Select a range (or put the caret at the start of a whole block), as
+    /// a remark's is selected.
+    pub fn select_anchor(&mut self, anchor: Anchor) -> bool {
+        match self.doc.anchor_range(&anchor) {
             Some((start, end)) => {
                 self.set_caret(end);
                 self.set_anchor(start);
             }
             None => {
-                let Some(block) = self.doc.block(remark.anchor.block()) else {
+                let Some(block) = self.doc.block(anchor.block()) else {
                     return false;
                 };
                 let start = self.doc.start_of(block);
