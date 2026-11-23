@@ -124,6 +124,8 @@ pub struct ChatPane {
     status: gtk::Label,
     /// The question being written, typeset like the paper (`set_input`).
     input: SemEditor,
+    /// The paper's labels the input box was given.
+    input_labels: RefCell<Vec<Outside>>,
     send: gtk::Button,
     messages: RefCell<Vec<Message>>,
     /// What the next question is about (the selection), if anything, and
@@ -282,6 +284,7 @@ impl ChatPane {
             quote_label,
             status,
             input,
+            input_labels: RefCell::default(),
             send,
             messages: RefCell::default(),
             quote: RefCell::default(),
@@ -313,15 +316,7 @@ impl ChatPane {
                 this.ask();
             }
         });
-        // The paper's header may have changed since the box was last used.
-        let focus = gtk::EventControllerFocus::new();
-        let weak = Rc::downgrade(&this);
-        focus.connect_enter(move |_| {
-            if let Some(this) = weak.upgrade() {
-                this.refresh_input();
-            }
-        });
-        this.input.add_controller(focus);
+        // The paper's header and labels come with `refresh_input`.
         this.set_input("");
         let weak = Rc::downgrade(&this);
         quote_close.connect_clicked(move |_| {
@@ -457,21 +452,26 @@ impl ChatPane {
             typst_bridge::snippet_rule(&self.text_color())
         );
         self.input.set_document(doc);
-        self.input.set_outside_labels(labels);
+        self.input.set_outside_labels(labels.clone());
+        *self.input_labels.borrow_mut() = labels;
     }
 
-    /// Give the input box the paper's header as now, if it changed; its
-    /// text stays.
-    fn refresh_input(&self) {
-        let (header, _) = self.paper_context();
+    /// Give the input box the paper's header and labels as now, if they
+    /// changed; its text stays. Called by the window after the
+    /// paper changed, never from the box's own events: replacing its
+    /// document while it handles one crashed (a RefCell borrowed twice), and
+    /// on the first click left it without a caret.
+    pub fn refresh_input(&self) {
+        let (header, labels) = self.paper_context();
         let wanted = format!(
             "{header}\n{}",
             typst_bridge::snippet_rule(&self.text_color())
         );
-        let doc = self.input.document();
-        if doc.header != wanted {
-            let text = typst_bridge::fragment_source(&model::Fragment::Blocks(doc.blocks.clone()));
-            self.set_input(&text);
+        if self.input.header() != wanted || *self.input_labels.borrow() != labels {
+            let doc = self.input.document();
+            self.set_input(&typst_bridge::fragment_source(&model::Fragment::Blocks(
+                doc.blocks.clone(),
+            )));
         }
     }
 

@@ -750,6 +750,7 @@ impl Window {
         );
         self.remarks.refresh_labels(|| self.editor.outside_labels());
         self.chat.refresh_labels(|| self.editor.outside_labels());
+        self.chat.refresh_input();
     }
 
     /// Show the scratch files in the sidebar, with whether they are used.
