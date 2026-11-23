@@ -342,6 +342,8 @@ impl ObjectImpl for SemEditor {
                 Signal::builder("outline-rendered")
                     .param_types([u64::static_type()])
                     .build(),
+                // The zoom changed (the chat's answers follow the paper's).
+                Signal::builder("zoom-changed").build(),
             ]
         })
     }
@@ -744,6 +746,7 @@ impl SemEditor {
         self.obj().queue_allocate();
         self.obj().queue_draw();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
+        self.obj().emit_by_name::<()>("zoom-changed", &[]);
     }
 
     pub(crate) fn zoom_by(&self, steps: f64) {

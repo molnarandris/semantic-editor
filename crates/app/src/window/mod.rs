@@ -285,6 +285,13 @@ impl Window {
             Some(this) => (this.editor.full_header(), this.editor.outside_labels()),
             None => Default::default(),
         });
+        // The chat's answers are as large as the paper.
+        let chat = Rc::downgrade(&self.chat);
+        self.editor.connect_zoom_changed(move |editor| {
+            if let Some(chat) = chat.upgrade() {
+                chat.set_zoom(editor.zoom());
+            }
+        });
         let weak = Rc::downgrade(self);
         self.chat.connect_follow(move |place| {
             if let Some(this) = weak.upgrade() {

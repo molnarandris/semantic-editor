@@ -26,8 +26,6 @@ use gtk::{gio, glib};
 use crate::chat::{self, Author, Event, Message, Quote};
 use crate::replace::{Pair, Places};
 
-/// Logical pixels per point of an answer (as when they were pictures).
-const ANSWER_ZOOM: f64 = 1.25;
 /// The text colour of a remark card (cream in either theme).
 const REMARK_TEXT: &str = "#2e2a22";
 
@@ -114,6 +112,8 @@ pub struct ChatPane {
     /// Each answer's editor, and the paper's labels they were last given.
     answers: RefCell<Vec<SemEditor>>,
     labels: RefCell<Vec<Outside>>,
+    /// The answers' zoom: the paper's (`set_zoom`).
+    zoom: Cell<f64>,
     scroller: gtk::ScrolledWindow,
     empty: gtk::Label,
     /// What the next question is about, above the input box: the paper's
@@ -274,6 +274,7 @@ impl ChatPane {
             list,
             answers: RefCell::default(),
             labels: RefCell::default(),
+            zoom: Cell::new(editor_widget::DEFAULT_ZOOM),
             scroller,
             empty,
             quote_box,
@@ -382,6 +383,14 @@ impl ChatPane {
             answer.set_outside_labels(labels.clone());
         }
         *self.labels.borrow_mut() = labels;
+    }
+
+    /// Show the answers at `zoom` (the paper's, so they are as large as it).
+    pub fn set_zoom(&self, zoom: f64) {
+        self.zoom.set(zoom);
+        for answer in self.answers.borrow().iter() {
+            answer.set_zoom(zoom);
+        }
     }
 
     /// Start a new conversation; a running answer is stopped.
@@ -1076,7 +1085,7 @@ impl ChatPane {
         doc.header = format!("{header}\n{}", typst_bridge::snippet_rule(&color));
         let editor = SemEditor::new();
         editor.set_fit_content(true);
-        editor.set_zoom(ANSWER_ZOOM);
+        editor.set_zoom(self.zoom.get());
         editor.set_hexpand(true);
         editor.set_document(doc);
         editor.set_read_only(true);

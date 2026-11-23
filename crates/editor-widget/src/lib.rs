@@ -500,4 +500,12 @@ impl SemEditor {
             None
         })
     }
+
+    pub fn connect_zoom_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_local("zoom-changed", false, move |args| {
+            let obj = args[0].get::<Self>().expect("SemEditor");
+            f(&obj);
+            None
+        })
+    }
 }
