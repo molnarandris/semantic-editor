@@ -9,6 +9,7 @@
 //! them in one undo step. Escape or × closes it.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -251,7 +252,7 @@ impl Window {
         let at = {
             let doc = self.editor.document();
             let from = origin.and_then(|c| doc.doc_order(&c));
-            let starts: Vec<_> = ranges.iter().map(|a| ends(&doc, a).0).collect();
+            let starts: Vec<_> = all_ends(&doc, &ranges).into_iter().map(|e| e.0).collect();
             starts
                 .iter()
                 .position(|s| s.is_some() && *s >= from)
@@ -273,7 +274,7 @@ impl Window {
         let at = {
             let doc = self.editor.document();
             let caret = doc.doc_order(&self.editor.caret());
-            let spans: Vec<_> = ranges.iter().map(|a| ends(&doc, a)).collect();
+            let spans = all_ends(&doc, &ranges);
             match delta > 0 {
                 true => spans
                     .iter()
@@ -329,9 +330,9 @@ impl Window {
         let current = {
             let doc = self.editor.document();
             let caret = doc.doc_order(&self.editor.caret());
-            ranges
+            all_ends(&doc, &ranges)
                 .iter()
-                .position(|a| caret.is_some() && ends(&doc, a).1 == caret)
+                .position(|e| caret.is_some() && e.1 == caret)
         };
         let Some(i) = current else {
             self.find_step(1);
@@ -442,11 +443,28 @@ fn box_document(text: &str, header: String) -> Document {
 /// Where a place starts and ends in document order.
 type Ends = (Option<(usize, usize)>, Option<(usize, usize)>);
 
-fn ends(doc: &Document, place: &Anchor) -> Ends {
-    match doc.anchor_range(place) {
-        Some((start, end)) => (doc.doc_order(&start), doc.doc_order(&end)),
-        None => (None, None),
-    }
+/// [`Ends`] of each place, as `Document::doc_order` gives them, each
+/// block's positions listed once (not twice per place: slow with many).
+fn all_ends(doc: &Document, places: &[Anchor]) -> Vec<Ends> {
+    let mut orders: HashMap<usize, HashMap<CursorPath, usize>> = HashMap::new();
+    let mut order = |c: &CursorPath| {
+        let top = doc.top_index(c.block)?;
+        let at = orders.entry(top).or_insert_with(|| {
+            let mut at = HashMap::new();
+            for (i, p) in doc.positions(&doc.blocks[top]).into_iter().enumerate() {
+                at.entry(p).or_insert(i);
+            }
+            at
+        });
+        Some((top, *at.get(c)?))
+    };
+    doc.anchor_ranges(places)
+        .into_iter()
+        .map(|range| match range {
+            Some((start, end)) => (order(&start), order(&end)),
+            None => (None, None),
+        })
+        .collect()
 }
 
 /// The find box's Typst.

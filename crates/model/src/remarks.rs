@@ -6,6 +6,8 @@
 //! text or row goes, the remark falls back to the whole block; if the block
 //! goes, the remark stays, detached (undo brings the block back).
 
+use std::collections::HashMap;
+
 use crate::cursor::{CursorPath, Target};
 use crate::tree::{BlockNode, Document, NodeId};
 
@@ -199,6 +201,45 @@ impl Document {
             self.point_cursor(self.block(block)?, start)?,
             self.point_cursor(self.block(end_block)?, end)?,
         ))
+    }
+
+    /// [`Self::anchor_range`] of each of `anchors`, each block's caret
+    /// positions resolved once (not once per end: slow with hundreds of
+    /// ranges, as a search's places, drawn on every frame).
+    pub fn anchor_ranges(&self, anchors: &[Anchor]) -> Vec<Option<(CursorPath, CursorPath)>> {
+        // Per block: the first position in each node, as `point_cursor`.
+        let mut blocks: HashMap<NodeId, HashMap<NodeId, CursorPath>> = HashMap::new();
+        let mut cursor = |block: NodeId, point: Point| {
+            let firsts = match blocks.entry(block) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    let mut firsts = HashMap::new();
+                    for c in self.positions(self.block(block)?) {
+                        if let Some(p) = self.point_at(&c) {
+                            firsts.entry(p.node).or_insert(c);
+                        }
+                    }
+                    e.insert(firsts)
+                }
+            };
+            let c = firsts.get(&point.node)?;
+            Some(CursorPath {
+                offset: point.offset,
+                ..c.clone()
+            })
+        };
+        anchors
+            .iter()
+            .map(|anchor| match *anchor {
+                Anchor::Range {
+                    block,
+                    start,
+                    end_block,
+                    end,
+                } => Some((cursor(block, start)?, cursor(end_block, end)?)),
+                Anchor::Block(_) => None,
+            })
+            .collect()
     }
 
     /// Where a remark from Claude goes: block `block` (top-level or

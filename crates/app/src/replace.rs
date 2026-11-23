@@ -10,9 +10,10 @@
 //! The find bar uses the same matching with its own [`Rules`]: no holes,
 //! spaces in formulas skipped, a formula alone found only in formulas.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
-use model::{Anchor, Block, BlockNode, Document, NodeId, Point};
+use model::{Anchor, Block, BlockNode, Document, MathRow, NodeId, Point};
 use typst_bridge::Style;
 
 /// One pair of a replacement: what to find, what to replace it by.
@@ -439,14 +440,38 @@ fn position_bytes(
     top: &BlockNode,
     map: &typst_bridge::SpanMap,
 ) -> Vec<(usize, usize, Point)> {
+    let rows = rows_of(top);
     doc.positions(top)
         .iter()
         .filter_map(|c| {
             let point = doc.point_at(c)?;
-            let (start, end) = byte_of(doc, map, point)?;
+            let (start, end) = byte_of(&rows, map, point)?;
             Some((start, end, point))
         })
         .collect()
+}
+
+/// The formula rows of `top` and the blocks inside it, at any depth, by
+/// id: looked up for each caret position (searching the whole paper for
+/// each made the find bar slow).
+fn rows_of(top: &BlockNode) -> HashMap<NodeId, &MathRow> {
+    fn add<'a>(row: &'a MathRow, out: &mut HashMap<NodeId, &'a MathRow>) {
+        out.insert(row.id, row);
+        for node in &row.nodes {
+            for (_, child) in node.children() {
+                add(child, out);
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    let mut stack = vec![top];
+    while let Some(block) = stack.pop() {
+        for row in block.rows() {
+            add(row, &mut out);
+        }
+        stack.extend(block.kind.body().into_iter().flatten());
+    }
+    out
 }
 
 /// A place in top-level block `top` as a range of the paper: from the
@@ -476,12 +501,17 @@ fn anchor_of(top: &BlockNode, ends: &[(usize, usize, Point)], place: &Found) -> 
 /// Where caret point `p` is in a block's Typst serialized with `map`, as
 /// the start and as the end of a range: in a text, before its char (both);
 /// in a formula, before the node after it and after the node before it
-/// (spaces between nodes are in neither).
-fn byte_of(doc: &Document, map: &typst_bridge::SpanMap, p: Point) -> Option<(usize, usize)> {
+/// (spaces between nodes are in neither). `rows`: the block's, see
+/// [`rows_of`].
+fn byte_of(
+    rows: &HashMap<NodeId, &MathRow>,
+    map: &typst_bridge::SpanMap,
+    p: Point,
+) -> Option<(usize, usize)> {
     if let Some(byte) = map.text_byte_of(p.node, p.offset) {
         return Some((byte, byte));
     }
-    let row = doc.find_row(p.node)?;
+    let row = rows.get(&p.node)?;
     let around = map.range(row.id);
     let after = row.nodes.get(p.offset).and_then(|n| map.range(n.id));
     let before = p

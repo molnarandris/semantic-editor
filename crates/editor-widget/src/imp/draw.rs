@@ -173,7 +173,7 @@ impl SemEditor {
                 }
             }
             let places = self.places.borrow();
-            ranges.extend(places.iter().filter_map(|a| doc.anchor_range(a)));
+            ranges.extend(doc.anchor_ranges(&places).into_iter().flatten());
             (ranges, blocks)
         };
         // Every remark gets a bar in the margin: a range beside its lines.

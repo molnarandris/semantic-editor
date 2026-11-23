@@ -306,6 +306,13 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Matrix rows**: `MathKind::Call.rows` holds where each `;` row starts. Typst ends
   embedded code at a direct `;` and swallows it (`#sem-slot();`), so the serializer
   puts a space before `;` after a cell that may end in code (an empty cell too).
+- **Many places, per frame**: a search's places (hundreds for one letter) are
+  drawn on every frame, so turning them into caret positions must not be per
+  place: `Document::anchor_ranges` resolves each block's positions once
+  (`anchor_range` per place took 230 ms on a 120-block paper, now 17 ms), and
+  `replace::byte_of` looks rows up in the block, not with `Document::find_row`
+  (whole paper, per caret position: 700 ms per keystroke). Measured with a
+  throwaway timing test on the real paper, release build.
 
 ## Tools
 
