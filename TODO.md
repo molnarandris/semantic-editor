@@ -57,7 +57,8 @@ From the user's list of 2026-11-15, one group at a time:
 15. "In my big monitor … It is the chat's text that is too small for me."
     Chat answers are as large as the paper and follow its zoom (were fixed at
     1.25 against the paper's 1.75): done, awaiting the user's test. The right
-    sidebar's 520 px width cap to be raised next.
+    sidebar's width cap raised from 520 to 800 px (still 40% of the window),
+    so it uses the free space beside the paper: awaiting the user's test.
 
 Then the planned features:
 

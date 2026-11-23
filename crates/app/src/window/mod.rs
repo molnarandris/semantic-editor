@@ -157,7 +157,7 @@ impl Window {
             .content(&toasts)
             // libadwaita's split views cannot be resized by dragging.
             .min_sidebar_width(320.0)
-            .max_sidebar_width(520.0)
+            .max_sidebar_width(800.0)
             .sidebar_width_fraction(0.4)
             .show_sidebar(false)
             .build();
