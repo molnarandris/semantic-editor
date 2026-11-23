@@ -458,9 +458,8 @@ impl ChatPane {
 
     /// Give the input box the paper's header and labels as now, if they
     /// changed; its text stays. Called by the window after the
-    /// paper changed, never from the box's own events: replacing its
-    /// document while it handles one crashed (a RefCell borrowed twice), and
-    /// on the first click left it without a caret.
+    /// paper changed, not when the box gets the focus: replacing its
+    /// document on the first click left it without a caret.
     pub fn refresh_input(&self) {
         let (header, labels) = self.paper_context();
         let wanted = format!(
@@ -468,11 +467,16 @@ impl ChatPane {
             typst_bridge::snippet_rule(&self.text_color())
         );
         if self.input.header() != wanted || *self.input_labels.borrow() != labels {
-            let doc = self.input.document();
-            self.set_input(&typst_bridge::fragment_source(&model::Fragment::Blocks(
-                doc.blocks.clone(),
-            )));
+            self.set_input(&self.input_text());
         }
+    }
+
+    /// The input box's Typst. A copy: `SemEditor::document` borrows the
+    /// editor, and holding that while setting the box's document panicked
+    /// (RefCell already borrowed).
+    fn input_text(&self) -> String {
+        let blocks = self.input.document().blocks.clone();
+        typst_bridge::fragment_source(&model::Fragment::Blocks(blocks))
     }
 
     /// The paper's full header and labels (empty before the window is set up).
@@ -501,10 +505,7 @@ impl ChatPane {
         if self.running.borrow().is_some() {
             return;
         }
-        let doc = self.input.document();
-        let text = typst_bridge::fragment_source(&model::Fragment::Blocks(doc.blocks.clone()))
-            .trim()
-            .to_string();
+        let text = self.input_text().trim().to_string();
         if text.is_empty() {
             return;
         }

@@ -65,8 +65,10 @@ From the user's list of 2026-11-15, one group at a time:
     the chat. Also make … the input the usual typst input, with same text
     size": done (questions shown typeset too), awaiting the user's test.
     Then: "clicking the chat input field does not produce a caret … Trying to
-    type there crashes the program": fixed (the box no longer re-sets its
-    document when focused), awaiting the user's test.
+    type there crashes the program": caret fixed (the box no longer re-sets its
+    document when focused); the crash (and then a crash at startup) was a
+    borrow of the box's document held while setting it: fixed, startup
+    checked under Broadway; awaiting the user's test.
 16. "The search freezes the UI (and it takes too much time)": the places were
     turned into caret positions per place on every frame (230 ms) and the
     search looked up rows in the whole paper per position (700 ms per key).

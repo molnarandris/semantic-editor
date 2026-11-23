@@ -195,9 +195,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   chat's text rule (`snippet_rule`) in the theme's text colour. The question box
   is an editable fitted editor with the same header (`set_submits`: Enter emits
   `submit`, after the completion list had its chance), refreshed by the window
-  after the paper renders (`refresh_quotes`), never from the box's own focus or key
-  events: replacing its document there panicked (RefCell borrowed twice, crash on
-  typing) and lost the first click's caret. It
+  after the paper renders (`refresh_quotes`), not on focus (re-setting it there lost
+  the first click's caret). `SemEditor::document()` is a `Ref`: copy what is needed
+  out before `set_document` on the same editor (holding it panicked, "RefCell already
+  borrowed", on typing and then at startup). It
   is not in a scrolled window: a fitted editor's minimum height is its content's,
   so it would not scroll; it grows instead.
 - **Chat places are block ids**: Claude reads `serialize_document_with_ids`, the
