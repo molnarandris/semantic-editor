@@ -122,7 +122,8 @@ pub struct ChatPane {
     quote_picture: gtk::Picture,
     quote_label: gtk::Label,
     status: gtk::Label,
-    input: gtk::TextView,
+    /// The question being written, typeset like the paper (`set_input`).
+    input: SemEditor,
     send: gtk::Button,
     messages: RefCell<Vec<Message>>,
     /// What the next question is about (the selection), if anything, and
@@ -221,23 +222,22 @@ impl ChatPane {
             .build();
         quote_box.append(&quote_scroller);
         quote_box.append(&quote_close);
-        let input = gtk::TextView::builder()
-            .wrap_mode(gtk::WrapMode::WordChar)
-            .accepts_tab(false)
-            .top_margin(6)
-            .bottom_margin(6)
-            .left_margin(6)
-            .right_margin(6)
-            .build();
-        let input_scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .min_content_height(40)
-            .max_content_height(160)
+        // As tall as its text (a fitted editor does not scroll): a long
+        // question leaves less room for the conversation.
+        let input = SemEditor::new();
+        input.set_fit_content(true);
+        input.set_submits(true);
+        input.set_zoom(editor_widget::DEFAULT_ZOOM);
+        input.set_hexpand(true);
+        input.set_margin_start(8);
+        input.set_margin_end(8);
+        input.set_margin_top(8);
+        input.set_margin_bottom(8);
+        let input_card = gtk::Box::builder()
             .hexpand(true)
             .css_classes(["card"])
-            .child(&input)
             .build();
+        input_card.append(&input);
         let send = gtk::Button::builder()
             .icon_name("go-up-symbolic")
             .tooltip_text("Ask (Enter)")
@@ -249,10 +249,10 @@ impl ChatPane {
             .margin_start(12)
             .margin_end(12)
             .build();
-        row.append(&input_scroller);
+        row.append(&input_card);
         row.append(&send);
         let status = gtk::Label::builder()
-            .label("Enter to ask, Shift+Enter for a new line")
+            .label("Enter to ask, Shift+Enter for a new paragraph")
             .xalign(0.0)
             .wrap(true)
             .css_classes(["caption", "dim-label"])
@@ -307,22 +307,22 @@ impl ChatPane {
                 }
             }
         });
-        let keys = gtk::EventControllerKey::new();
         let weak = Rc::downgrade(&this);
-        keys.connect_key_pressed(move |_, key, _, state| {
-            let enter = matches!(
-                key,
-                gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::ISO_Enter
-            );
-            if !enter || state.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
-                return glib::Propagation::Proceed;
-            }
+        this.input.connect_submit(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.ask();
             }
-            glib::Propagation::Stop
         });
-        this.input.add_controller(keys);
+        // The paper's header may have changed since the box was last used.
+        let focus = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(&this);
+        focus.connect_enter(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.refresh_input();
+            }
+        });
+        this.input.add_controller(focus);
+        this.set_input("");
         let weak = Rc::downgrade(&this);
         quote_close.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -388,6 +388,7 @@ impl ChatPane {
     /// Show the answers at `zoom` (the paper's, so they are as large as it).
     pub fn set_zoom(&self, zoom: f64) {
         self.zoom.set(zoom);
+        self.input.set_zoom(zoom);
         for answer in self.answers.borrow().iter() {
             answer.set_zoom(zoom);
         }
@@ -438,7 +439,61 @@ impl ChatPane {
     }
 
     pub fn focus_input(&self) {
+        self.refresh_input();
         self.input.grab_focus();
+    }
+
+    /// Put `text` (Typst) in the input box, with the paper's header and
+    /// labels and the chat's text rule.
+    fn set_input(&self, text: &str) {
+        let (header, labels) = self.paper_context();
+        let mut doc = typst_bridge::import_typ(text);
+        if doc.blocks.is_empty() {
+            let p = doc.paragraph(vec![]);
+            doc.blocks.push(p);
+        }
+        doc.header = format!(
+            "{header}\n{}",
+            typst_bridge::snippet_rule(&self.text_color())
+        );
+        self.input.set_document(doc);
+        self.input.set_outside_labels(labels);
+    }
+
+    /// Give the input box the paper's header as now, if it changed; its
+    /// text stays.
+    fn refresh_input(&self) {
+        let (header, _) = self.paper_context();
+        let wanted = format!(
+            "{header}\n{}",
+            typst_bridge::snippet_rule(&self.text_color())
+        );
+        let doc = self.input.document();
+        if doc.header != wanted {
+            let text = typst_bridge::fragment_source(&model::Fragment::Blocks(doc.blocks.clone()));
+            self.set_input(&text);
+        }
+    }
+
+    /// The paper's full header and labels (empty before the window is set up).
+    fn paper_context(&self) -> (String, Vec<Outside>) {
+        self.context
+            .borrow()
+            .as_ref()
+            .map(|f| f())
+            .unwrap_or_default()
+    }
+
+    /// The chat's text colour (the theme's) as Typst.
+    fn text_color(&self) -> String {
+        let c = self.widget.color();
+        let hex = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!(
+            "rgb(\"#{:02x}{:02x}{:02x}\")",
+            hex(c.red()),
+            hex(c.green()),
+            hex(c.blue())
+        )
     }
 
     /// Ask the input box's question.
@@ -446,9 +501,8 @@ impl ChatPane {
         if self.running.borrow().is_some() {
             return;
         }
-        let buffer = self.input.buffer();
-        let text = buffer
-            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+        let doc = self.input.document();
+        let text = typst_bridge::fragment_source(&model::Fragment::Blocks(doc.blocks.clone()))
             .trim()
             .to_string();
         if text.is_empty() {
@@ -467,7 +521,7 @@ impl ChatPane {
             .map(|f| f())
             .unwrap_or_default();
         let prompt = chat::prompt(&paper, &self.messages.borrow(), &question);
-        buffer.set_text("");
+        self.set_input("");
         self.set_quote(None, None);
         self.append(&question, picture.as_ref());
         *self.asked_paintable.borrow_mut() = picture;
@@ -508,7 +562,7 @@ impl ChatPane {
                 if let Some(last) = self.list.last_child() {
                     self.list.remove(&last);
                 }
-                self.input.buffer().set_text(&question.text);
+                self.set_input(&question.text);
                 let picture = self.asked_paintable.take();
                 self.set_quote(question.quote, picture);
             }
@@ -543,7 +597,7 @@ impl ChatPane {
             self.status.add_css_class("dim-label");
         } else if !self.status.has_css_class("error") {
             self.status
-                .set_label("Enter to ask, Shift+Enter for a new line");
+                .set_label("Enter to ask, Shift+Enter for a new paragraph");
         }
     }
 
@@ -584,7 +638,7 @@ impl ChatPane {
                         .build();
                     card.append(&quote);
                 }
-                let text = text_label(&m.text);
+                let text = self.answer_editor(&m.text, None, None);
                 text.set_margin_start(10);
                 text.set_margin_end(10);
                 text.set_margin_top(if m.quote.is_some() { 0 } else { 8 });
@@ -1061,26 +1115,14 @@ impl ChatPane {
 
     /// A read-only editor showing an answer's Typst with the paper's
     /// header (or `header`, one the answer proposes) and labels, in the
-    /// chat's text colour or `color` (the chat's text rule: 11pt, not
-    /// justified, wide formulas scaled down).
+    /// chat's text colour or `color` (the chat's text rule: not justified,
+    /// wide formulas scaled down).
     fn answer_editor(&self, text: &str, color: Option<&str>, header: Option<&str>) -> SemEditor {
-        let (paper_header, labels) = self
-            .context
-            .borrow()
-            .as_ref()
-            .map(|f| f())
-            .unwrap_or_default();
+        let (paper_header, labels) = self.paper_context();
         let header = header.unwrap_or(&paper_header);
-        let c = self.widget.color();
-        let hex = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let color = color.map(|c| format!("rgb(\"{c}\")")).unwrap_or_else(|| {
-            format!(
-                "rgb(\"#{:02x}{:02x}{:02x}\")",
-                hex(c.red()),
-                hex(c.green()),
-                hex(c.blue())
-            )
-        });
+        let color = color
+            .map(|c| format!("rgb(\"{c}\")"))
+            .unwrap_or_else(|| self.text_color());
         let mut doc = typst_bridge::import_typ(text);
         doc.header = format!("{header}\n{}", typst_bridge::snippet_rule(&color));
         let editor = SemEditor::new();

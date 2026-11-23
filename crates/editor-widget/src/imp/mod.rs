@@ -199,6 +199,9 @@ pub struct SemEditor {
     /// As tall as its content, no paper or margins (a remark's text in its
     /// card); see `set_fit_content`.
     pub(crate) fit: Cell<bool>,
+    /// An input box: Enter emits `submit`, Shift+Enter is Enter's
+    /// command; see `set_submits`.
+    pub(crate) submits: Cell<bool>,
     generation: Cell<u64>,
     /// Page width and pixels per point the current renders were requested at.
     page_width_pt: Cell<f64>,
@@ -344,6 +347,8 @@ impl ObjectImpl for SemEditor {
                     .build(),
                 // The zoom changed (the chat's answers follow the paper's).
                 Signal::builder("zoom-changed").build(),
+                // Enter in an input box (see `set_submits`).
+                Signal::builder("submit").build(),
             ]
         })
     }

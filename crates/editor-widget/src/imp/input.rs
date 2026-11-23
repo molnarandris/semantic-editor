@@ -81,6 +81,19 @@ impl SemEditor {
             if obj.imp().completion_key(key) {
                 return glib::Propagation::Stop;
             }
+            if obj.imp().submits.get() {
+                match command_for(key, state) {
+                    Some(Command::Enter) => {
+                        obj.emit_by_name::<()>("submit", &[]);
+                        return glib::Propagation::Stop;
+                    }
+                    Some(Command::LineBreak) => {
+                        obj.imp().run(Command::Enter);
+                        return glib::Propagation::Stop;
+                    }
+                    _ => {}
+                }
+            }
             let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
             match command_for(key, state) {
                 Some(cmd) if shift && cmd.is_move() => {

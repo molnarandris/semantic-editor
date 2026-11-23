@@ -501,6 +501,21 @@ impl SemEditor {
         })
     }
 
+    /// An input box (the chat's): Enter emits `submit` instead of its
+    /// command, which Shift+Enter runs (a new paragraph). Enter still takes
+    /// a completion while the list shows.
+    pub fn set_submits(&self, submits: bool) {
+        self.imp().submits.set(submits);
+    }
+
+    pub fn connect_submit<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_local("submit", false, move |args| {
+            let obj = args[0].get::<Self>().expect("SemEditor");
+            f(&obj);
+            None
+        })
+    }
+
     pub fn connect_zoom_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
         self.connect_local("zoom-changed", false, move |args| {
             let obj = args[0].get::<Self>().expect("SemEditor");

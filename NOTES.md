@@ -192,7 +192,11 @@ Learned the hard way (blurry text that Typesetter did not have):
   refreshed after renders while there are answers), a plain click follows one
   (read-only editors only; cards need Ctrl), and they re-flow with the width. Their
   header is `full_header` (the header plus the code blocks' definitions) and the
-  chat's text rule (`snippet_rule`) in the theme's text colour.
+  chat's text rule (`snippet_rule`) in the theme's text colour. The question box
+  is an editable fitted editor with the same header (`set_submits`: Enter emits
+  `submit`, after the completion list had its chance), refreshed when focused. It
+  is not in a scrolled window: a fitted editor's minimum height is its content's,
+  so it would not scroll; it grows instead.
 - **Chat places are block ids**: Claude reads `serialize_document_with_ids`, the
   Readable Typst with `/* block N */` on the line before every block (nested too;
   never compiled, so the comment may break list layout). Not `document.json`: 4.5×

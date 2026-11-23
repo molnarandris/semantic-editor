@@ -61,7 +61,9 @@ From the user's list of 2026-11-15, one group at a time:
     so it uses the free space beside the paper: awaiting the user's test.
     "Make the remark cards behave the same": their text and quotations (and
     the chat's quotation) are as large as the paper and follow its zoom (were
-    75% of it): done, awaiting the user's test.
+    75% of it): done, awaiting the user's test. "Remove the fixed 11pt from
+    the chat. Also make … the input the usual typst input, with same text
+    size": done (questions shown typeset too), awaiting the user's test.
 
 Then the planned features:
 
