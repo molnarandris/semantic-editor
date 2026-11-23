@@ -12,9 +12,6 @@ use adw::prelude::*;
 use editor_widget::{Outside, SemEditor};
 use model::{Document, Fragment, Remark};
 
-/// The remark editors' zoom: about the size of the interface's text.
-const CARD_ZOOM: f64 = editor_widget::DEFAULT_ZOOM * 0.75;
-
 /// What a card asks the window to do.
 #[derive(Clone, Debug)]
 pub enum RemarkAction {
@@ -58,6 +55,8 @@ pub struct RemarksPane {
     /// The cards, open ones first in list order.
     cards: RefCell<Vec<Card>>,
     read_only: Cell<bool>,
+    /// The cards' zoom: the paper's (`set_zoom`).
+    zoom: Cell<f64>,
     on_action: Callback,
 }
 
@@ -127,6 +126,7 @@ impl RemarksPane {
             labels: RefCell::default(),
             cards: RefCell::default(),
             read_only: Cell::new(false),
+            zoom: Cell::new(editor_widget::DEFAULT_ZOOM),
             on_action,
         };
         this.rebuild(&[]);
@@ -202,6 +202,16 @@ impl RemarksPane {
         *self.labels.borrow_mut() = labels;
     }
 
+    /// Show the cards at `zoom` (the paper's, so they are as large as it);
+    /// their quotations are redone at the next `refresh_quotes`.
+    pub fn set_zoom(&self, zoom: f64) {
+        self.zoom.set(zoom);
+        for card in self.cards.borrow().iter() {
+            card.text.set_zoom(zoom);
+            card.key.replace(None);
+        }
+    }
+
     /// Show each card's quotation: `key` tells what it depends on, `quote`
     /// makes it (only when the key changed: the paper or the range did).
     pub fn refresh_quotes(
@@ -215,7 +225,7 @@ impl RemarksPane {
                 continue;
             }
             let texture = new.as_ref().and_then(|_| quote(card.id));
-            let shown = texture.map(|(t, ppp)| scaled::Scaled::new(t, ppp, CARD_ZOOM));
+            let shown = texture.map(|(t, ppp)| scaled::Scaled::new(t, ppp, self.zoom.get()));
             card.quote.set_paintable(shown.as_ref());
             card.quote.set_visible(shown.is_some());
             *card.key.borrow_mut() = new;
@@ -284,7 +294,7 @@ impl RemarksPane {
         let editable = !self.read_only.get() && !r.resolved;
         let text = SemEditor::new();
         text.set_fit_content(true);
-        text.set_zoom(CARD_ZOOM);
+        text.set_zoom(self.zoom.get());
         text.set_hexpand(true);
         let mut doc = typst_bridge::import_typ(&r.text);
         if doc.blocks.is_empty() {
@@ -469,20 +479,20 @@ fn load_css() {
     );
 }
 
-/// A quotation of the paper (`texture` at `pixel_per_pt`) at the size of a
-/// card's text.
+/// A quotation of the paper (`texture` at `pixel_per_pt`) shown at `zoom`.
 pub(super) fn quote_paintable(
     texture: gtk::gdk::Texture,
     pixel_per_pt: f64,
+    zoom: f64,
 ) -> gtk::gdk::Paintable {
-    scaled::Scaled::new(texture, pixel_per_pt, CARD_ZOOM).upcast()
+    scaled::Scaled::new(texture, pixel_per_pt, zoom).upcast()
 }
 
 mod scaled {
     //! A quotation's texture at the size of the card's text: its pixels
     //! (rendered at the paper's pixels per point) count as points at the
-    //! card's zoom, so the letters do not change with the paper's zoom or
-    //! the screen. The picture shrinks it only if the card is narrower.
+    //! card's zoom, so the letters do not depend on the screen. The picture
+    //! shrinks it only if the card is narrower.
 
     use std::cell::{Cell, OnceCell};
 

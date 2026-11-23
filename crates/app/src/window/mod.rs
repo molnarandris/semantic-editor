@@ -285,11 +285,13 @@ impl Window {
             Some(this) => (this.editor.full_header(), this.editor.outside_labels()),
             None => Default::default(),
         });
-        // The chat's answers are as large as the paper.
-        let chat = Rc::downgrade(&self.chat);
+        // The chat's answers and the remark cards are as large as the paper.
+        let weak = Rc::downgrade(self);
         self.editor.connect_zoom_changed(move |editor| {
-            if let Some(chat) = chat.upgrade() {
-                chat.set_zoom(editor.zoom());
+            if let Some(this) = weak.upgrade() {
+                this.chat.set_zoom(editor.zoom());
+                this.remarks.set_zoom(editor.zoom());
+                this.refresh_quotes();
             }
         });
         let weak = Rc::downgrade(self);
@@ -715,7 +717,7 @@ impl Window {
         let picture = self
             .editor
             .selection_quote()
-            .map(|(texture, ppp)| remarks::quote_paintable(texture, ppp));
+            .map(|(texture, ppp)| remarks::quote_paintable(texture, ppp, self.editor.zoom()));
         self.chat.set_quote(self.selection_quote(), picture);
         self.split_remarks.set_show_sidebar(true);
         self.right_pages.set_visible_child_name("chat");

@@ -59,6 +59,9 @@ From the user's list of 2026-11-15, one group at a time:
     1.25 against the paper's 1.75): done, awaiting the user's test. The right
     sidebar's width cap raised from 520 to 800 px (still 40% of the window),
     so it uses the free space beside the paper: awaiting the user's test.
+    "Make the remark cards behave the same": their text and quotations (and
+    the chat's quotation) are as large as the paper and follow its zoom (were
+    75% of it): done, awaiting the user's test.
 
 Then the planned features:
 
