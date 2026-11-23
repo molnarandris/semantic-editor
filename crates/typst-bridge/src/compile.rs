@@ -66,12 +66,12 @@ pub fn outline_entry_rule(color: &str) -> String {
     )
 }
 
-/// Typst code before a chat answer (after the paper's header): 11pt
-/// text in `color` (Typst code, `rgb("#202020")`), not justified (the
+/// Typst code before a chat answer (after the paper's header, whose text
+/// size it keeps): text in `color` (Typst code, `rgb("#202020")`), not justified (the
 /// column is narrow), a display formula too wide for it scaled down.
 pub fn snippet_rule(color: &str) -> String {
     format!(
-        "#set text(size: 11pt, fill: {color})
+        "#set text(fill: {color})
 #set par(justify: false)
 #show math.equation.where(block: true): it => layout(size => {{
   let w = measure(it).width
