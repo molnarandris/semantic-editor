@@ -215,9 +215,9 @@ struct Writer {
     number: Option<usize>,
     /// The markup delimiters (`*`, `_`) the writer is inside of.
     markup: Vec<char>,
-    /// The code piece in text whose source shows (Edit style): the caret is
-    /// in it.
-    open: Option<NodeId>,
+    /// Where the caret is (Edit style): the code piece in text whose source
+    /// shows, the `attach` calls whose empty scripts show as slots.
+    open: Vec<NodeId>,
     /// Code pieces and calls that failed to compile (Edit style): their
     /// source shows, on red.
     failed: Vec<NodeId>,
@@ -729,7 +729,7 @@ impl Writer {
         };
         let failed = self.failed.contains(&id);
         match self.style {
-            Style::Edit if self.open == Some(id) || failed => {
+            Style::Edit if self.open.contains(&id) || failed => {
                 if failed {
                     self.out.push_str(FAILED);
                 }
@@ -934,7 +934,7 @@ impl Writer {
             // box, each char in place (on red if failed).
             MathKind::Code(src)
                 if w.style == Style::Edit
-                    && (w.open == Some(node.id) || w.failed.contains(&node.id)) =>
+                    && (w.open.contains(&node.id) || w.failed.contains(&node.id)) =>
             {
                 let failed = w.failed.contains(&node.id);
                 w.out.push_str("#sem-code[");
@@ -1016,6 +1016,27 @@ impl Writer {
             }
             MathKind::Align => w.out.push('&'),
             MathKind::Linebreak => w.out.push('\\'),
+            // The base, then each script that is not empty by its name; in
+            // the editor, while the caret is in it, the empty ones too, as
+            // slots to type into.
+            MathKind::Call { name, args, .. }
+                if name == model::ATTACH && args.len() == 1 + model::ATTACH_SCRIPTS.len() =>
+            {
+                let open = w.style == Style::Edit && w.open.contains(&node.id);
+                w.args += 1;
+                w.out.push_str("attach(");
+                w.row(&args[0]);
+                for (script, row) in model::ATTACH_SCRIPTS.iter().zip(&args[1..]) {
+                    if open || !row.nodes.is_empty() {
+                        w.out.push_str(", ");
+                        w.out.push_str(script);
+                        w.out.push_str(": ");
+                        w.row(row);
+                    }
+                }
+                w.out.push(')');
+                w.args -= 1;
+            }
             MathKind::Call {
                 name,
                 opts,
@@ -1422,22 +1443,23 @@ pub fn serialize_block(block: &BlockNode) -> (String, SpanMap) {
 
 /// Serialize one block in the given style.
 pub fn serialize_block_styled(block: &BlockNode, style: Style) -> (String, SpanMap) {
-    serialize_with(block, style, None, None, &[], false)
+    serialize_with(block, style, None, &[], &[], false)
 }
 
 /// Serialize one block for the editor; a numbered list item shows `number`
 /// (its place in the list, as the block is rendered on its own).
 pub fn serialize_block_numbered(block: &BlockNode, number: Option<usize>) -> (String, SpanMap) {
-    serialize_with(block, Style::Edit, number, None, &[], false)
+    serialize_with(block, Style::Edit, number, &[], &[], false)
 }
 
-/// [`serialize_block_numbered`], with the source of code piece `open` (the
-/// caret is in it) showing instead of what it draws, and the source of the
+/// [`serialize_block_numbered`] where the caret is: the source of the
+/// code piece in `open` showing instead of what it draws, the empty
+/// scripts of the `attach` calls in `open` as slots; and the source of the
 /// code pieces and calls that `failed` to compile showing on red.
 pub fn serialize_block_open(
     block: &BlockNode,
     number: Option<usize>,
-    open: Option<NodeId>,
+    open: &[NodeId],
     failed: &[NodeId],
 ) -> (String, SpanMap) {
     serialize_with(block, Style::Edit, number, open, failed, false)
@@ -1454,7 +1476,7 @@ pub fn serialize_math_node(node: &MathNode) -> String {
         indent: String::new(),
         number: None,
         markup: vec![],
-        open: None,
+        open: vec![],
         failed: vec![],
         ids: false,
     };
@@ -1493,7 +1515,7 @@ fn serialize_with(
     block: &BlockNode,
     style: Style,
     number: Option<usize>,
-    open: Option<NodeId>,
+    open: &[NodeId],
     failed: &[NodeId],
     ids: bool,
 ) -> (String, SpanMap) {
@@ -1512,7 +1534,7 @@ fn serialize_with(
         indent: String::new(),
         number,
         markup: vec![],
-        open,
+        open: open.to_vec(),
         failed: failed.to_vec(),
         ids,
     };
@@ -1602,7 +1624,7 @@ fn document(doc: &Document, ids: bool) -> (String, SpanMap) {
             out.push('\n');
         }
 
-        let (snippet, mut block_map) = serialize_with(block, Style::Readable, None, None, &[], ids);
+        let (snippet, mut block_map) = serialize_with(block, Style::Readable, None, &[], &[], ids);
         block_map.shift(out.len());
         map.entries.append(&mut block_map.entries);
         map.texts.append(&mut block_map.texts);
@@ -1912,6 +1934,52 @@ mod tests {
             assert_eq!(back(&readable), readable, "{keys}: readable");
             let edit = serialize_block(&block).0;
             assert_eq!(back(&edit), readable, "{keys}: edit {edit}");
+        }
+    }
+
+    /// `attach` with corner scripts is a call with a row per script: read
+    /// and written back as is; in the editor, with the caret in it, its
+    /// empty scripts are slots. With `t`/`b` only it stays scripts.
+    #[test]
+    fn attach_calls() {
+        let src = "$ x = attach(V, tl: *) $";
+        let doc = crate::import_typ(src);
+        let readable = serialize_block_styled(&doc.blocks[0], Style::Readable).0;
+        assert_eq!(readable, src);
+        let Block::DisplayMath(row) = &doc.blocks[0].kind else {
+            panic!("{:?}", doc.blocks[0].kind)
+        };
+        let attach = row.nodes.last().unwrap();
+        let MathKind::Call { name, args, .. } = &attach.kind else {
+            panic!("{:?}", attach.kind)
+        };
+        assert_eq!((name.as_str(), args.len()), (model::ATTACH, 7));
+        // `attach(x, t: y)` is `x^y`.
+        let doc = crate::import_typ("$ attach(x, t: y) $");
+        let Block::DisplayMath(row) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert!(matches!(row.nodes[0].kind, MathKind::Scripts { .. }));
+
+        // Typed: `attach(` makes the base and six empty scripts.
+        let mut d = Document::empty();
+        let b = d.display(vec![]);
+        d.blocks = vec![b];
+        let mut e = model::Editor::new(d);
+        e.set_symbol_resolver(crate::resolve_symbol);
+        e.set_math_call_resolver(crate::math_call_shape);
+        e.insert_text("attach(V");
+        let block = e.doc().blocks[0].clone();
+        let open = e.open_calls();
+        assert_eq!(open.len(), 1);
+        let (closed, _) = serialize_block_open(&block, None, &[], &[]);
+        assert_eq!(closed, "$ attach(V) $");
+        let (shown, _) = serialize_block_open(&block, None, &open, &[]);
+        assert_eq!(shown.matches(SLOT).count(), 6, "{shown}");
+        let mut world = BridgeWorld::new();
+        for snippet in [closed, shown] {
+            let (src, _) = block_document(&Around::default(), &snippet, 300.0);
+            assert!(compile(&mut world, &src).is_ok(), "{src}");
         }
     }
 

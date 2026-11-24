@@ -465,6 +465,13 @@ pub const OPTION_CALLS: &[&str] = &[
 /// The math call whose arguments are a grid, rows ended by `;`.
 pub const MATRIX: &str = "mat";
 
+/// `attach(base, t: …, …)` as a call: its arguments are the base, then a
+/// script for each of these names, in this order (empty if it has none).
+/// Empty scripts are not written, except in the editor while the caret is
+/// in the call, as slots to type into (see `Editor::open_calls`).
+pub const ATTACH: &str = "attach";
+pub const ATTACH_SCRIPTS: [&str; 6] = ["t", "b", "tl", "bl", "tr", "br"];
+
 /// The arguments of each row of a grid of `len` arguments whose rows after
 /// the first start at `rows`.
 pub fn grid_rows(rows: &[usize], len: usize) -> Vec<std::ops::Range<usize>> {

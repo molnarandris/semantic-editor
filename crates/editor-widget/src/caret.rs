@@ -1245,7 +1245,7 @@ mod tests {
         let (x, code, y) = (d.ident("x"), d.code("sym.dagger"), d.ident("y"));
         let id = code.id;
         let block = d.display(vec![x, code, y]);
-        let (snippet, map) = typst_bridge::serialize_block_open(&block, None, Some(id), &[]);
+        let (snippet, map) = typst_bridge::serialize_block_open(&block, None, &[id], &[]);
         let mut world = BridgeWorld::new();
         let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap();

@@ -94,6 +94,13 @@ pub fn math_call_shape(sources: &[&str], name: &str) -> Option<MathCallShape> {
             variadic: p.sink,
         });
     }
+    // The base and a slot per script (`model::ATTACH_SCRIPTS`).
+    if name == model::ATTACH {
+        return Some(MathCallShape {
+            slots: 1 + model::ATTACH_SCRIPTS.len(),
+            variadic: false,
+        });
+    }
     match LIBRARY.math.scope().get(name)?.read() {
         Value::Func(func) => {
             let fixed = func

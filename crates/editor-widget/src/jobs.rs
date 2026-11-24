@@ -360,8 +360,9 @@ pub const GREEDY_LINES: &str = "#set par(linebreaks: \"simple\")\n";
 /// Nodes whose Typst source shows instead of what it draws.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sources<'a> {
-    /// The code piece the caret is in.
-    pub open: Option<NodeId>,
+    /// Where the caret is: the code piece it is in, the `attach` calls it is
+    /// in (see `Editor::open_calls`).
+    pub open: &'a [NodeId],
     /// Code pieces and calls that failed to compile: on red.
     pub failed: &'a [NodeId],
     /// Labels of another document that references may point to (the

@@ -47,6 +47,9 @@ impl SemEditor {
             });
             failed.keys().copied().collect()
         };
+        // The code piece and the `attach` calls the caret is in.
+        let mut open = ed.open_calls();
+        open.extend(ed.open_code());
         let jobs = {
             let submitted: Vec<_> = views
                 .iter()
@@ -67,7 +70,7 @@ impl SemEditor {
                 &submitted,
                 self.editing.get(),
                 jobs::Sources {
-                    open: ed.open_code(),
+                    open: &open,
                     failed: &failed,
                     outside: &self.outside.borrow(),
                 },

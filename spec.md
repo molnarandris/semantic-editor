@@ -127,6 +127,10 @@ structure as soon as it is unambiguous.
   Matrices (`mat`): `,` goes to the next cell of the row or adds one at its end,
   `;` or Enter add a row below, ↑/↓ move between rows keeping the column,
   Backspace in an empty cell that starts a row joins it to the row above.
+  `attach(base, …)` with corner scripts (`tl`, `bl`, `tr`, `br`) is a call: the
+  base, and the scripts `t`, `b`, `tl`, `bl`, `tr`, `br` edited in place; while the
+  caret is in it, the empty ones show as slots to type into, and they are not written
+  (with `t`/`b` only it is `base^…_…`).
   Options of math calls are edited in a tab above the call. Code in a formula
   (`#sym.brace.l`) is walked through by ←/→ and edited in place, its source showing
   while the caret is in it; Esc leaves it.

@@ -1101,30 +1101,44 @@ impl Importer<'_> {
         Some(())
     }
 
-    /// `attach(base, t: …, b: …)` as scripts, as `base^…_…`: how the
-    /// editor writes scripts on a base that `_`/`^` cannot follow (code,
-    /// a group). `None` for other arguments (corner scripts).
+    /// `attach(base, …)`. With `t` and `b` only, scripts, as `base^…_…`:
+    /// how the editor writes scripts on a base that `_`/`^` cannot follow
+    /// (code, a group). Else (corner scripts, or none) a call with a row
+    /// per script (`model::ATTACH_SCRIPTS`), empty if it has none.
     fn attach(&mut self, call: ast::MathCall) -> Option<MathNode> {
-        let (mut base, mut sup, mut sub) = (None, None, None);
+        let mut base = None;
+        let mut scripts: [Option<Vec<MathNode>>; 6] = Default::default();
         for arg in call.args().arg_items() {
             if arg.ends_in_semicolon {
                 return None;
             }
             match arg.arg {
                 ast::Arg::Pos(e) if base.is_none() => base = Some(self.math(e.to_untyped())?),
-                ast::Arg::Named(n) if n.name().as_str() == "t" && sup.is_none() => {
-                    sup = Some(self.math(n.expr().to_untyped())?)
-                }
-                ast::Arg::Named(n) if n.name().as_str() == "b" && sub.is_none() => {
-                    sub = Some(self.math(n.expr().to_untyped())?)
+                ast::Arg::Named(n) => {
+                    let name = n.name();
+                    let i = model::ATTACH_SCRIPTS
+                        .iter()
+                        .position(|s| *s == name.as_str())?;
+                    if scripts[i].is_some() {
+                        return None;
+                    }
+                    scripts[i] = Some(self.math(n.expr().to_untyped())?);
                 }
                 _ => return None,
             }
         }
-        if sup.is_none() && sub.is_none() {
-            return None;
+        let base = base?;
+        let corners = scripts[2..].iter().any(Option::is_some);
+        if !corners && (scripts[0].is_some() || scripts[1].is_some()) {
+            let [sup, sub, ..] = scripts;
+            return Some(self.doc.scripts(base, sup, sub));
         }
-        Some(self.doc.scripts(base?, sup, sub))
+        let mut args = vec![self.doc.row(base)];
+        for script in scripts {
+            let row = self.doc.row(script.unwrap_or_default());
+            args.push(row);
+        }
+        Some(self.doc.call_with(model::ATTACH, "", args))
     }
 }
 

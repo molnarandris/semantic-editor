@@ -18,8 +18,8 @@ use crate::remarks::{Anchor, Remark};
 use crate::selection::{Fragment, SelRange, Selection};
 use crate::symbols;
 use crate::tree::{
-    Block, BlockNode, Document, Inline, InlineNode, ListKind, MATRIX, MathKind, MathNode, NodeId,
-    Place, grid_rows, spaced_gap,
+    ATTACH, Block, BlockNode, Document, Inline, InlineNode, ListKind, MATRIX, MathKind, MathNode,
+    NodeId, Place, grid_rows, spaced_gap,
 };
 
 mod delete;
@@ -1435,6 +1435,19 @@ impl Editor {
         let pos = self.raw_pos()?;
         let inline = &pos.inlines[pos.inline];
         matches!(inline.kind, Inline::Code(_)).then_some(inline.id)
+    }
+
+    /// The `attach` calls the caret is in: their empty scripts show as
+    /// slots to type into.
+    pub fn open_calls(&self) -> Vec<NodeId> {
+        self.context_ids()
+            .into_iter()
+            .filter(|&id| {
+                self.doc.find_node(id).is_some_and(|(row, k)| {
+                    matches!(&row.nodes[k].kind, MathKind::Call { name, .. } if name == ATTACH)
+                })
+            })
+            .collect()
     }
 
     /// The innermost inline the caret is inside of, to outline it: inline

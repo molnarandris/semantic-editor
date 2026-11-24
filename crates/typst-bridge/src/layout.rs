@@ -454,7 +454,7 @@ mod tests {
         let readable = crate::serialize_block_styled(&p, crate::Style::Readable).0;
         assert_eq!(readable, "a #sym.dagger;b");
         let layout = |open: Option<model::NodeId>| {
-            let (snippet, map) = crate::serialize_block_open(&p, None, open, &[]);
+            let (snippet, map) = crate::serialize_block_open(&p, None, open.as_slice(), &[]);
             let mut world = BridgeWorld::new();
             let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
             let doc = compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
@@ -507,7 +507,7 @@ mod tests {
         let p = d.paragraph(vec![a, code, b, call]);
         let mut failed = vec![];
         let layout = loop {
-            let (snippet, map) = crate::serialize_block_open(&p, None, None, &failed);
+            let (snippet, map) = crate::serialize_block_open(&p, None, &[], &failed);
             let mut world = BridgeWorld::new();
             let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
             match compile_located(&mut world, &src) {
@@ -548,7 +548,7 @@ mod tests {
         let errors = compile_located(&mut world, &src).unwrap_err();
         let at = errors[0].at.iter().find(|&&at| at >= offset).unwrap();
         assert_eq!(map.innermost(at - offset), Some(env.id));
-        let (snippet, map) = crate::serialize_block_open(&env, None, None, &[env.id]);
+        let (snippet, map) = crate::serialize_block_open(&env, None, &[], &[env.id]);
         let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
         let layout = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
@@ -563,7 +563,7 @@ mod tests {
         let errors = compile_located(&mut world, &src).unwrap_err();
         let at = errors[0].at.iter().find(|&&at| at >= offset).unwrap();
         assert_eq!(map.innermost(at - offset), Some(code_id));
-        let (snippet, map) = crate::serialize_block_open(&formula, None, None, &[code_id]);
+        let (snippet, map) = crate::serialize_block_open(&formula, None, &[], &[code_id]);
         let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
         let layout = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);

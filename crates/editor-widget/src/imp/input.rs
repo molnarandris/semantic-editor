@@ -627,6 +627,8 @@ struct Moved {
     edits: u64,
     /// The code atom showing its source.
     open_code: Option<NodeId>,
+    /// The `attach` calls showing their empty scripts.
+    open_calls: Vec<NodeId>,
     /// The top-level block the caret is in.
     top: Option<NodeId>,
 }
@@ -636,18 +638,20 @@ impl Moved {
         Self {
             edits: ed.edits(),
             open_code: ed.open_code(),
+            open_calls: ed.open_calls(),
             top: top_block(ed),
         }
     }
 
     /// True if the move changed nothing a block's render depends on: no
-    /// edit, the same code atom open, and it did not leave the block being
+    /// edit, the same code atom and calls open, and it did not leave the block being
     /// typed in (`editing`, which then gets its normal line breaks back).
     /// Then the whole-document search for blocks to compile is skipped.
     fn nothing_to_compile(&self, ed: &Editor, editing: Option<NodeId>) -> bool {
         let left = self.top != top_block(ed);
         ed.edits() == self.edits
             && ed.open_code() == self.open_code
+            && ed.open_calls() == self.open_calls
             && !(left && editing.is_some() && editing == self.top)
     }
 }
