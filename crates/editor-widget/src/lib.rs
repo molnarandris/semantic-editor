@@ -339,6 +339,12 @@ impl SemEditor {
         self.imp().editor.borrow().source_target()
     }
 
+    /// Blocks whose latest render failed: their Typst and the compile
+    /// errors (asked again on `block-rendered`).
+    pub fn compile_errors(&self) -> Vec<(String, String)> {
+        self.imp().compile_errors()
+    }
+
     /// The source of a raw/diagram block or code atom.
     pub fn block_source(&self, block: NodeId) -> Option<String> {
         self.imp()

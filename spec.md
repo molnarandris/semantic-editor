@@ -173,7 +173,7 @@ structure as soon as it is unambiguous.
   answers typeset by Typst, as large as the paper (they follow its zoom); the
   question is written in the same editor as the paper (Typst, math, `@label`
   completion), at the same size, Enter asks and Shift+Enter starts a new
-  paragraph, and is shown typeset once asked; `@label` in an answer shows as a reference in the paper
+  paragraph, and is shown typeset once asked; a part of an answer or question that does not compile shows its error and its Typst under it; `@label` in an answer shows as a reference in the paper
   does, with its number, and a click goes there; a part without a label is linked
   by its block's id, and a click goes to that block (as the
   outline goes to a heading); not saved; Ask Claude on a selection makes it what

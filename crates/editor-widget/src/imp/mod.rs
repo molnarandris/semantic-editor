@@ -604,6 +604,23 @@ impl SemEditor {
         self.after_command(true);
     }
 
+    /// Blocks whose latest render failed, in document order: their Typst
+    /// (readable style) and the compile errors.
+    pub(crate) fn compile_errors(&self) -> Vec<(String, String)> {
+        let ed = self.editor.borrow();
+        self.views
+            .borrow()
+            .iter()
+            .filter_map(|v| {
+                let error = v.error.clone()?;
+                let block = ed.doc().block(v.id)?;
+                let source =
+                    typst_bridge::serialize_block_styled(block, typst_bridge::Style::Readable).0;
+                Some((source, error))
+            })
+            .collect()
+    }
+
     /// Problems in document order, one entry per top-level block: blocks
     /// that failed to compile (first line of the error), then problems
     /// with labels and references.

@@ -1117,8 +1117,9 @@ impl ChatPane {
     /// A read-only editor showing an answer's Typst with the paper's
     /// header (or `header`, one the answer proposes) and labels, in the
     /// chat's text colour or `color` (the chat's text rule: not justified,
-    /// wide formulas scaled down).
-    fn answer_editor(&self, text: &str, color: Option<&str>, header: Option<&str>) -> SemEditor {
+    /// wide formulas scaled down). Below it, what failed to compile: the
+    /// error and the Typst, so an invalid answer is not just an empty card.
+    fn answer_editor(&self, text: &str, color: Option<&str>, header: Option<&str>) -> gtk::Box {
         let (paper_header, labels) = self.paper_context();
         let header = header.unwrap_or(&paper_header);
         let color = color
@@ -1147,7 +1148,10 @@ impl ChatPane {
             }
         });
         self.answers.borrow_mut().push(editor.clone());
-        editor
+        let view = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        view.append(&editor);
+        view.append(&compile_errors(&editor));
+        view
     }
 
     /// An empty answer at the end, filled as it streams in.
@@ -1230,6 +1234,37 @@ fn count(n: usize, one: &str, more: &str) -> String {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
     }
+}
+
+/// Under an answer's editor: each block that failed to compile, its error
+/// and its Typst; hidden while there are none. Follows the renders.
+fn compile_errors(editor: &SemEditor) -> gtk::Box {
+    let view = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    view.set_visible(false);
+    let shown = RefCell::new(Vec::new());
+    let target = view.clone();
+    editor.connect_block_rendered(move |editor| {
+        let errors = editor.compile_errors();
+        if *shown.borrow() == errors {
+            return;
+        }
+        while let Some(child) = target.first_child() {
+            target.remove(&child);
+        }
+        for (source, error) in &errors {
+            let message = text_label(error);
+            message.add_css_class("error");
+            message.add_css_class("caption");
+            target.append(&message);
+            let code = text_label(source);
+            code.add_css_class("monospace");
+            code.add_css_class("caption");
+            target.append(&code);
+        }
+        target.set_visible(!errors.is_empty());
+        *shown.borrow_mut() = errors;
+    });
+    view
 }
 
 /// A short dim note in a proposal's row.
