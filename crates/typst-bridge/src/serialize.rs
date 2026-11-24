@@ -789,6 +789,7 @@ impl Writer {
                 w.out.push_str(SLOT);
             }
             let paired = paired_delimiters(&row.nodes);
+            let stray = stray_brackets(&row.nodes, &paired);
             let n = &row.nodes;
             let spaced: Vec<bool> = (0..n.len())
                 .map(|i| i > 0 && w.space_between(&n[i - 1], &n[i], paired[i - 1], paired[i]))
@@ -814,6 +815,22 @@ impl Writer {
                     }
                     // Literal, so Typst scales the pair to its content.
                     (MathKind::Sym(d), true) => w.node(node.id, |w| w.out.push_str(d)),
+                    // A bracket Typst would pair wrongly: by name, which
+                    // it does not pair (escaped if it has none).
+                    (MathKind::Sym(d), _) if stray[i] => {
+                        w.node(node.id, |w| match crate::symbols::symbol_name(d) {
+                            Some(name) => {
+                                if w.out.ends_with(|c: char| c.is_alphanumeric() || c == '.') {
+                                    w.out.push(' ');
+                                }
+                                w.out.push_str(name);
+                            }
+                            None => {
+                                w.out.push('\\');
+                                w.out.push_str(d);
+                            }
+                        })
+                    }
                     // A bar is written `|`, escaped where it would form a
                     // shorthand with what is written tight around it
                     // (`||`, `[|`, `|]`, `|->`, `|=>`).
@@ -1124,6 +1141,52 @@ fn paired_delimiters(nodes: &[MathNode]) -> Vec<bool> {
         }
     }
     paired
+}
+
+/// Brackets other than `( [ {` (`⟨ ⟩ ⌈ ⌉`…) that Typst would pair with
+/// something they do not pair with in the tree. Typst lets any closing
+/// bracket close the innermost open one: written raw, the `⟩` of `(|i ⟩)`
+/// closes the `(` and the `)` is left alone. They are written by name.
+/// Those that pair with each other (`⟨a, b⟩`) stay raw.
+fn stray_brackets(nodes: &[MathNode], paired: &[bool]) -> Vec<bool> {
+    use unicode_math_class::MathClass;
+    let mut stray = vec![false; nodes.len()];
+    // Open brackets: index, and whether it is a tree pair's `( [ {`.
+    let mut open: Vec<(usize, bool)> = vec![];
+    for (i, node) in nodes.iter().enumerate() {
+        let MathKind::Sym(s) = &node.kind else {
+            continue;
+        };
+        let mut chars = s.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            continue;
+        };
+        match c {
+            '(' | '[' | '{' if paired[i] => open.push((i, true)),
+            ')' | ']' | '}' if paired[i] => {
+                while let Some((j, false)) = open.last().copied() {
+                    stray[j] = true;
+                    open.pop();
+                }
+                open.pop();
+            }
+            '(' | ')' | '[' | ']' | '{' | '}' => {} // written by name
+            _ => match typst::utils::default_math_class(c) {
+                Some(MathClass::Opening) => open.push((i, false)),
+                Some(MathClass::Closing) => match open.last() {
+                    Some((_, false)) => {
+                        open.pop();
+                    }
+                    _ => stray[i] = true,
+                },
+                _ => {}
+            },
+        }
+    }
+    for (j, tree) in open {
+        stray[j] = !tree;
+    }
+    stray
 }
 
 /// A row that can stand without parentheses as a fraction part or script:
@@ -1827,6 +1890,29 @@ mod tests {
 
     fn readable(keys: &str) -> String {
         serialize_block_styled(&typed(keys), Style::Readable).0
+    }
+
+    /// A bracket Typst would pair with the wrong one is written by name;
+    /// both styles import back to the typed tree. Pairs stay Unicode.
+    #[test]
+    fn stray_brackets_by_name() {
+        let back = |src: &str| {
+            let doc = crate::import_typ(src);
+            serialize_block_styled(&doc.blocks[0], Style::Readable).0
+        };
+        for (keys, want) in [
+            ("(|i chevron.r)^T", "$ (|i chevron.r)^T $"),
+            ("(chevron.l i|)^T", "$ (chevron.l i|)^T $"),
+            ("(a chevron.r)/2", "$ (a chevron.r)/2 $"),
+            ("chevron.l a, b chevron.r", "$ ⟨ a, b ⟩ $"),
+        ] {
+            let block = typed(keys);
+            let readable = serialize_block_styled(&block, Style::Readable).0;
+            assert_eq!(readable, want, "{keys}");
+            assert_eq!(back(&readable), readable, "{keys}: readable");
+            let edit = serialize_block(&block).0;
+            assert_eq!(back(&edit), readable, "{keys}: edit {edit}");
+        }
     }
 
     #[test]

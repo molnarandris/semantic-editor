@@ -22,3 +22,5 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_18"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
 sourceview5 = "0.11"
 tiny-skia = "0.12"
+# The bracket classes Typst pairs by (`typst::utils::default_math_class`).
+unicode-math-class = "0.1"

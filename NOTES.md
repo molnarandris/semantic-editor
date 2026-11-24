@@ -137,6 +137,12 @@ Learned the hard way (blurry text that Typesetter did not have):
   its own ends the paragraph above it.
 - An escaped bracket in math (`\{`) does not pair and stretch; the tree's brackets
   do, so imports keep it as `#sym.brace.l`.
+- Any closing bracket (Unicode class Closing: `⟩ ⌉ ⌋`…) closes the innermost open
+  one, whatever its kind: `(|i ⟩)^T` puts the `T` on the `)`, and in the editor's
+  `attach((|i ⟩), t: T)` the call ends early and `, t: T` shows as text. The tree
+  pairs only `( [ {`, so a `⟨ ⟩`-like bracket that would pair with anything but
+  its own kind is written by name (`chevron.r`, which does not pair);
+  `stray_brackets` in the serializer. Matching ones (`⟨a, b⟩`) stay Unicode.
 - In a block page of auto height, footnotes go under the paragraph after a separator.
 - Footnotes inside `hide`, `place` or a clipped box are still printed, whatever the
   show rules (why a restated block with a footnote shows it twice).

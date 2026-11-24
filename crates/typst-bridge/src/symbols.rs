@@ -60,6 +60,16 @@ pub fn math_names() -> &'static [(String, String)] {
     &NAMES
 }
 
+/// The shortest name Typst's math module has for `glyph` (`chevron.r`
+/// for `⟩`), if any.
+pub(crate) fn symbol_name(glyph: &str) -> Option<&'static str> {
+    math_names()
+        .iter()
+        .filter(|(_, g)| g == glyph)
+        .map(|(name, _)| name.as_str())
+        .min_by_key(|name| name.len())
+}
+
 /// Whether `name` is defined by Typst's math module but not globally
 /// (`dif`, `cal`): code in a formula must write it `math.name`.
 pub fn math_only(name: &str) -> bool {
