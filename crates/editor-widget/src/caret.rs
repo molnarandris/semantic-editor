@@ -1933,6 +1933,41 @@ mod tests {
         assert!((boxes[0].x - code.x).abs() < 0.5 && (boxes[0].right() - code.right()).abs() < 0.5);
     }
 
+    /// An inline formula's shading is one box per line, from its positions
+    /// (`Editor::inline_formula_path`).
+    #[test]
+    fn outline_of_an_inline_formula() {
+        // Typed with the caret left inside the formula.
+        let shaded = |keys: &str, width: f64| {
+            let mut e = model::Editor::new(Document::new());
+            e.insert_text(keys);
+            let path = e.inline_formula_path().expect("caret in an inline formula");
+            let block = e.doc().blocks[0].clone();
+            let l = layout_of(&block, width);
+            let s = stops(&block, Some(&l));
+            (call_outline(&s, block.id, &path), l, block)
+        };
+        let (boxes, l, block) = shaded("some text $x + y", 300.0);
+        assert_eq!(boxes.len(), 1, "{boxes:?}");
+        let inlines = block.kind.inlines().unwrap();
+        let formula = inlines
+            .iter()
+            .find(|i| matches!(i.kind, model::Inline::Math(_)));
+        let formula = l.box_of(formula.unwrap().id).unwrap();
+        assert!(
+            (boxes[0].x - formula.x).abs() < 0.5
+                && (boxes[0].right() - formula.right()).abs() < 0.5,
+            "{boxes:?} {formula:?}"
+        );
+        // Wrapped: a box per line, the first not starting at the margin.
+        let (boxes, ..) = shaded(
+            "some text here $a + b + c + d + e + f + g + h + i + j",
+            120.0,
+        );
+        assert!(boxes.len() > 1, "{boxes:?}");
+        assert!(boxes[0].x > 10.0, "{boxes:?}");
+    }
+
     #[test]
     fn clicks_reach_numerator_and_denominator() {
         let mut d = Document::empty();

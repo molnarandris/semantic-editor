@@ -1270,6 +1270,14 @@ impl Editor {
         (at.prefix + 1 == path.len()).then(|| &at.inlines[at.index])
     }
 
+    /// The path of the inline formula the caret is in: every position
+    /// inside it starts with it. None in text or a display formula.
+    pub fn inline_formula_path(&self) -> Option<Vec<Step>> {
+        let p = self.row_pos()?;
+        let block = self.doc.block(p.block)?;
+        (!matches!(block.kind, Block::DisplayMath(_))).then(|| p.path[..p.base].to_vec())
+    }
+
     /// The formula around the caret and the structures it is in, outermost
     /// first (empty in text).
     pub fn context_ids(&self) -> Vec<NodeId> {

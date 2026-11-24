@@ -713,7 +713,20 @@ impl SemEditor {
             };
             graphene::Rect::new((x0 + x * zoom) as f32, r.y(), (w * zoom) as f32, r.height())
         };
-        if let Some(r) = context.first().and_then(|&id| rect(id, 2.0)) {
+        // An inline formula may wrap: a box per line it spans.
+        if let Some(path) = ed.inline_formula_path() {
+            let stops = self.block_stops(index);
+            let pad = 2.0;
+            for r in caret::call_outline(&stops, ed.caret().block, &path) {
+                let r = graphene::Rect::new(
+                    (x0 + r.x * zoom - pad) as f32,
+                    (top + r.y * zoom - scroll - pad) as f32,
+                    (r.w * zoom + 2.0 * pad) as f32,
+                    (r.h * zoom + 2.0 * pad) as f32,
+                );
+                snapshot.append_color(&blue(0.07), &r);
+            }
+        } else if let Some(r) = context.first().and_then(|&id| rect(id, 2.0)) {
             snapshot.append_color(&blue(0.07), &line(r));
         }
         if context.len() > 1
