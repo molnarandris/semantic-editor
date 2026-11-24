@@ -216,6 +216,39 @@ fn row_stops(
             ..stop(block, path, offset, x, r.y, r.bottom(), wrap_lines[g])
         }
     };
+    // The caret is as tall as the row's atoms on its line, taller only
+    // right next to something taller (`sum_(i,j)` with its limits, a
+    // fraction): not the whole line's height everywhere.
+    let mut line_of = vec![0; row.nodes.len()];
+    let mut n = 0;
+    for (k, node) in row.nodes.iter().enumerate() {
+        line_of[k] = if wrapped { wrap_of[k] } else { n };
+        n += usize::from(node.kind == MathKind::Linebreak);
+    }
+    let group_count = line_of.iter().max().map_or(1, |m| m + 1);
+    let mut atoms: Vec<Option<Rect>> = vec![None; group_count];
+    for (k, node) in row.nodes.iter().enumerate() {
+        if node.children().is_empty()
+            && node.kind != MathKind::Linebreak
+            && let Some(b) = l.box_of(node.id)
+        {
+            let g = &mut atoms[line_of[k]];
+            *g = Some(g.map_or(b, |a| a.union(&b)));
+        }
+    }
+    let local = |s: &mut Stop, k: usize| {
+        let g = line_of[k.min(row.nodes.len() - 1)];
+        let near = [k.checked_sub(1), Some(k)]
+            .into_iter()
+            .flatten()
+            .filter(|&j| j < row.nodes.len() && line_of[j] == g)
+            .filter(|&j| row.nodes[j].kind != MathKind::Linebreak)
+            .filter_map(|j| l.box_of(row.nodes[j].id));
+        if let Some(r) = near.chain(atoms[g]).reduce(|a, b| a.union(&b)) {
+            s.top = r.y.max(s.top);
+            s.bottom = r.bottom().min(s.bottom);
+        }
+    };
     let mut i = 0;
     let mut right = rb.x;
     for (k, node) in row.nodes.iter().enumerate() {
@@ -230,6 +263,7 @@ fn row_stops(
         } else {
             at(path.clone(), k, x)
         });
+        local(out.last_mut().expect("just pushed"), k);
         if brk {
             i += 1;
             let empty = row
@@ -308,6 +342,7 @@ fn row_stops(
     } else {
         at(path, row.nodes.len(), right)
     });
+    local(out.last_mut().expect("just pushed"), row.nodes.len());
 }
 
 /// The stops in the source of code atom `id` (`len` chars), made by
@@ -1931,6 +1966,37 @@ mod tests {
         let code = l.box_of(block.kind.inlines().unwrap()[1].id).unwrap();
         assert_eq!(boxes.len(), 1);
         assert!((boxes[0].x - code.x).abs() < 0.5 && (boxes[0].right() - code.right()).abs() < 0.5);
+    }
+
+    /// A sum with limits makes the caret tall only right next to it.
+    #[test]
+    fn caret_tall_only_next_to_a_sum() {
+        let mut d = Document::empty();
+        let b = d.display(vec![]);
+        d.blocks = vec![b];
+        let mut e = model::Editor::new(d);
+        e.set_symbol_resolver(typst_bridge::resolve_symbol);
+        e.insert_text("sum_(i,j) ");
+        let block = e.doc().blocks[0].clone();
+        let l = layout_of(&block, 300.0);
+        let s = stops(&block, Some(&l));
+        let top_level: Vec<&Stop> = s.iter().filter(|s| s.cursor.path.is_empty()).collect();
+        assert!(top_level.len() >= 2, "{s:?}");
+        let tall = top_level[0].bottom - top_level[0].top;
+        // Typed after it: `a + b`.
+        e.insert_text("a + b");
+        let block = e.doc().blocks[0].clone();
+        let l = layout_of(&block, 300.0);
+        let s = stops(&block, Some(&l));
+        let top_level: Vec<&Stop> = s.iter().filter(|s| s.cursor.path.is_empty()).collect();
+        let next = top_level[1].bottom - top_level[1].top;
+        let end = top_level.last().unwrap();
+        let end = end.bottom - end.top;
+        assert!(
+            (next - tall).abs() < 0.5,
+            "next to the sum: {next} vs {tall}"
+        );
+        assert!(end < tall * 0.6, "at the end: {end} vs {tall}");
     }
 
     /// An inline formula's shading is one box per line, from its positions
