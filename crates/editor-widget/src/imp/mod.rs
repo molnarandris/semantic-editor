@@ -38,8 +38,8 @@ const ZOOM_STEP: f64 = 1.1;
 /// Page width limits in points (the page shrinks with the window).
 const MAX_PAGE_WIDTH_PT: f64 = 460.0;
 const MIN_PAGE_WIDTH_PT: f64 = 120.0;
-/// Horizontal space around the page and vertical space above/below, in px.
-const SIDE_MARGIN_PX: f64 = 32.0;
+/// Vertical space above/below the blocks, in px. There is no side margin:
+/// a page narrower than the window's width fills it edge to edge.
 const TOP_MARGIN_PX: f64 = 40.0;
 /// Paper padding around the text column, in pt.
 const PAPER_PAD_PT: f64 = 24.0;
@@ -422,8 +422,8 @@ impl WidgetImpl for SemEditor {
                 (min, min, -1, -1)
             }
             gtk::Orientation::Horizontal => {
-                let min = MIN_PAGE_WIDTH_PT * zoom + 2.0 * SIDE_MARGIN_PX;
-                let nat = MAX_PAGE_WIDTH_PT * zoom + 2.0 * (SIDE_MARGIN_PX + PAPER_PAD_PT * zoom);
+                let min = MIN_PAGE_WIDTH_PT * zoom;
+                let nat = (MAX_PAGE_WIDTH_PT + 2.0 * PAPER_PAD_PT) * zoom;
                 (min as i32, nat as i32, -1, -1)
             }
             // Fitted (a chat answer, a remark's text): as tall as its
@@ -441,7 +441,7 @@ impl WidgetImpl for SemEditor {
         let zoom = self.zoom.get();
         let margins = match self.fit.get() {
             true => 0.0,
-            false => 2.0 * (SIDE_MARGIN_PX + PAPER_PAD_PT * zoom),
+            false => 2.0 * PAPER_PAD_PT * zoom,
         };
         let page = ((width as f64 - margins) / zoom)
             .clamp(MIN_PAGE_WIDTH_PT, MAX_PAGE_WIDTH_PT)

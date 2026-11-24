@@ -78,6 +78,8 @@ at blocks; inner ids are regenerated on load.
 - Each top-level block compiles as its own small document at the page width, on one
   worker thread; renders are cached by source, width and scale (diagrams and raw
   blocks also on disk). Only changed blocks recompile.
+- The page shrinks with the window (down to a minimum width); the paper fills the
+  view edge to edge until the window is wider than the page, then it is centred.
 - Around each block: the editor's preamble, the header and the code blocks before it,
   then what makes it render as in the whole document:
   - **Counters** (headings, equations, footnotes, figure kinds, the header's own) are
