@@ -788,7 +788,20 @@ impl Editor {
     pub(super) fn math_char(&mut self, c: char) -> bool {
         let mut changed = false;
         if !matches!(c, '/' | '^' | '_') && matches!(self.selected, Some(Selected::Nodes { .. })) {
+            // A letter starts a word that may become a call around them.
+            let held = match &self.selected {
+                Some(Selected::Nodes {
+                    block,
+                    path,
+                    start,
+                    end,
+                }) if c.is_ascii_alphabetic() => self
+                    .row_id_at(*block, path)
+                    .map(|row| self.row_nodes(row)[*start..*end].to_vec()),
+                _ => None,
+            };
             changed |= self.delete_selection();
+            self.held_wrap = held.map(|nodes| (self.caret.clone(), nodes));
         }
         let Some(p) = self.row_pos() else {
             return changed;
@@ -837,10 +850,13 @@ impl Editor {
             return self.retype_node_before(&p, id, MathKind::Linebreak);
         }
         // Finishing a word can remove a lone `\`, so look again. (It also
-        // drops a held space, which is meant for what is typed now.)
+        // drops a held space, which is meant for what is typed now, and
+        // nodes a letter was just typed over, held for the word it starts.)
         let held = self.held_space.take();
+        let wrap = self.held_wrap.take().filter(|_| c.is_ascii_alphabetic());
         changed |= self.finish_word();
         self.held_space = held;
+        self.held_wrap = wrap;
         let Some(p) = self.row_pos() else {
             return true;
         };
@@ -1012,8 +1028,18 @@ impl Editor {
         let Some((id, name)) = self.word_before(p) else {
             return false;
         };
-        let args: Vec<crate::tree::MathRow> =
+        // Nodes the name was typed over: its first argument.
+        let held = self
+            .held_wrap
+            .take()
+            .filter(|(at, _)| *at == p.at(p.offset - 1))
+            .map(|(_, nodes)| nodes);
+        let held_len = held.as_ref().map_or(0, Vec::len);
+        let mut args: Vec<crate::tree::MathRow> =
             (0..shape.slots).map(|_| self.doc.row(vec![])).collect();
+        if let (Some(nodes), Some(first)) = (held, args.first_mut()) {
+            first.nodes = nodes;
+        }
         if paren {
             self.groups.extend(args.iter().map(|a| a.id));
         }
@@ -1029,7 +1055,9 @@ impl Editor {
         };
         self.word = None;
         let op = self.row_replace(p.row, p.offset - 1, node);
-        self.commit(vec![op], p.child(p.offset - 1, Step::Arg(0)), Last::Other)
+        let mut caret = p.child(p.offset - 1, Step::Arg(0));
+        caret.offset = held_len;
+        self.commit(vec![op], caret, Last::Other)
     }
 
     /// `,` in an argument of a call: on to the next argument; in the last
@@ -1164,6 +1192,7 @@ impl Editor {
     /// (Called before every caret move, so it drops a held space too.)
     pub(super) fn finish_word(&mut self) -> bool {
         self.held_space = None;
+        self.held_wrap = None;
         if self.ref_before().is_some() {
             return self.finish_ref();
         }

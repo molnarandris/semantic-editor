@@ -119,6 +119,10 @@ pub struct Editor {
     selected: Option<Selected>,
     /// Caret position right after an identifier that is still being typed.
     word: Option<CursorPath>,
+    /// Selected formula nodes a letter was typed over, and where the word
+    /// it starts is: if that word becomes a call, they are its first
+    /// argument (select `x`, type `sqrt(`: `sqrt(x)`).
+    held_wrap: Option<(CursorPath, Vec<MathNode>)>,
     /// Caret position where a space was typed before an existing space: it
     /// is not stored (Typst would collapse it) but goes in with the text
     /// typed next there, so `foo| bar` + ` x` gives `foo x bar`.
@@ -314,6 +318,7 @@ impl Editor {
             last: Last::Other,
             selected: None,
             word: None,
+            held_wrap: None,
             held_space: None,
             groups: HashSet::new(),
             resolver: None,

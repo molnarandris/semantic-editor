@@ -741,6 +741,44 @@ fn math_calls_editor() -> Editor {
     e
 }
 
+/// Selected nodes and a function name typed over them: they are the call's
+/// first argument, caret after them; another word replaces them.
+#[test]
+fn calls_wrap_the_selection() {
+    let select_back = |e: &mut Editor, n: usize| {
+        select_with(e, |e| {
+            for _ in 0..n {
+                e.move_left();
+            }
+        })
+    };
+    let mut e = math_calls_editor();
+    e.insert_text("a+x y");
+    select_back(&mut e, 2);
+    e.insert_text("sqrt(");
+    assert_eq!(display_of(&e, 0), "a + sqrt(x y)");
+    assert_eq!(e.caret().offset, 2, "after x y");
+    e.insert_text("+1");
+    assert_eq!(display_of(&e, 0), "a + sqrt(x y + 1)");
+    e.doc().check_invariants().unwrap();
+    while e.undo() {}
+    assert_eq!(display_of(&e, 0), "");
+
+    // With a space after the name.
+    let mut e = math_calls_editor();
+    e.insert_text("x");
+    select_back(&mut e, 1);
+    e.insert_text("sqrt ");
+    assert_eq!(display_of(&e, 0), "sqrt(x)");
+
+    // Not a call: the selection is replaced.
+    let mut e = math_calls_editor();
+    e.insert_text("x");
+    select_back(&mut e, 1);
+    e.insert_text("phi ");
+    assert_eq!(display_of(&e, 0), "φ");
+}
+
 /// Function calls in math: the name then space (if it is not a symbol) or
 /// `(` makes the call with its slots, caret in the first; `)` or Esc leave
 /// it, `,` goes to the next argument (or adds one to `cases`), Backspace in

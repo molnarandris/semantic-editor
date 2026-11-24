@@ -123,7 +123,8 @@ structure as soon as it is unambiguous.
   From the second letter of a name, a list offers Typst's symbols (with their
   variants), functions and operators starting with it, those the document uses most
   first; ↑/↓ choose, Enter, Tab or a click take one (a function as its call), typing
-  on ignores it.
+  on ignores it. A function name typed over a selection makes the selection its first
+  argument (select `x`, type `sqrt(`: `sqrt(x)`); any other word replaces it.
   Matrices (`mat`): `,` goes to the next cell of the row or adds one at its end,
   `;` or Enter add a row below, ↑/↓ move between rows keeping the column,
   Backspace in an empty cell that starts a row joins it to the row above.
