@@ -8,6 +8,7 @@ mod input;
 mod popup;
 mod quote;
 mod selection_popup;
+mod spacing;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -43,9 +44,10 @@ const MIN_PAGE_WIDTH_PT: f64 = 120.0;
 const TOP_MARGIN_PX: f64 = 40.0;
 /// Paper padding around the text column, in pt.
 const PAPER_PAD_PT: f64 = 24.0;
-/// Vertical space between blocks, in pt.
-const BLOCK_SPACING_PT: f64 = 8.0;
-/// Height of a block that is empty or not rendered yet, in pt.
+/// Vertical space between blocks, in pt, until it is measured (and between
+/// the pieces of a quotation).
+const BLOCK_SPACING_PT: f64 = typst_bridge::spacing::DEFAULT_GAP_PT;
+/// Height of a block not rendered yet, in pt.
 const MIN_BLOCK_HEIGHT_PT: f64 = 13.0;
 /// Caret width in px and blink half-period.
 const CARET_WIDTH_PX: f64 = 1.5;
@@ -81,6 +83,9 @@ struct BlockView {
     error: Option<String>,
     /// Caret stops from the block and its layout; reset when either changes.
     stops: OnceCell<Rc<[Stop]>>,
+    /// Space to the next block, pt: what Typst puts between the two (see
+    /// `refresh_gaps`).
+    gap: f64,
 }
 
 /// A code piece or call that failed to compile (`jobs::failing_source`).
@@ -113,14 +118,16 @@ impl BlockView {
             layout: None,
             error: None,
             stops: OnceCell::new(),
+            gap: BLOCK_SPACING_PT,
         }
     }
 
+    /// Typst's height of the block (a line: from its cap height to its
+    /// baseline, as Typst stacks blocks), or a guess before it is rendered.
     fn height_pt(&self) -> f64 {
         self.layout
             .as_ref()
-            .map_or(0.0, |l| l.height)
-            .max(MIN_BLOCK_HEIGHT_PT)
+            .map_or(MIN_BLOCK_HEIGHT_PT, |l| l.height)
     }
 }
 
@@ -518,7 +525,7 @@ impl WidgetImpl for SemEditor {
                     snapshot.append_color(&gdk::RGBA::new(0.88, 0.11, 0.14, 1.0), &marker);
                 }
             }
-            y += h + BLOCK_SPACING_PT * zoom;
+            y += h + view.gap * zoom;
         }
 
         self.snapshot_label_pills(snapshot, x0, scroll, obj.has_focus());
@@ -816,13 +823,15 @@ impl SemEditor {
     fn content_height(&self) -> f64 {
         let zoom = self.zoom.get();
         let views = self.views.borrow();
+        // No spacing after the last block.
+        let last = views.last().map_or(0.0, |v| v.gap);
         let blocks: f64 = views
             .iter()
-            .map(|v| (v.height_pt() + BLOCK_SPACING_PT) * zoom)
-            .sum();
+            .map(|v| (v.height_pt() + v.gap) * zoom)
+            .sum::<f64>()
+            - last * zoom;
         match self.fit.get() {
-            // No spacing after the last block.
-            true => (blocks - BLOCK_SPACING_PT * zoom).max(MIN_BLOCK_HEIGHT_PT * zoom),
+            true => blocks.max(MIN_BLOCK_HEIGHT_PT * zoom),
             false => blocks + 2.0 * TOP_MARGIN_PX,
         }
     }
@@ -841,7 +850,7 @@ impl SemEditor {
             .iter()
             .map(|v| {
                 let top = y;
-                y += (v.height_pt() + BLOCK_SPACING_PT) * zoom;
+                y += (v.height_pt() + v.gap) * zoom;
                 top
             })
             .collect()

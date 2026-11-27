@@ -103,6 +103,7 @@ impl SemEditor {
             });
         }
         drop((ed, views));
+        self.refresh_gaps();
         self.submit_preview();
     }
 

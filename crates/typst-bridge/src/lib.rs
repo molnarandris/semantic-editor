@@ -10,6 +10,7 @@ pub mod deserialize;
 pub mod disk_cache;
 pub mod layout;
 pub mod serialize;
+pub mod spacing;
 pub mod symbols;
 pub mod worker;
 pub mod world;

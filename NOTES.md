@@ -116,6 +116,14 @@ Learned the hard way (blurry text that Typesetter did not have):
 
 ## Typst facts (measured)
 
+- Block spacing (`spacing.rs`): the gap between kinds a and b is the height of the two
+  samples typeset together minus their heights alone; with the default header, 13.2 pt
+  between paragraphs, 19.8 above a level-1 heading (15.8 level 2+), 8.3 below one,
+  7.15 between items of a tight list (no blank line before an item, as the document
+  is written). A block's height is Typst's frame height (one line: cap height to
+  baseline, 7.5 pt), not padded: the old 13 pt minimum spread one-line blocks apart.
+  Measuring the samples (~50 compiles) takes about 0.12 s, on a thread of its own.
+
 - Math spacing: a written space shows only next to a "spaced" item (fence `|`, text,
   box), not at a group's edge, after a line break, or where an operator brings its
   own spacing. So `|x|` ≠ `bar.v x bar.v`, `"Rep" (A)` ≠ `"Rep"(A)`, and a space next

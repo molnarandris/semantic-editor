@@ -94,6 +94,9 @@ at blocks; inner ids are regenerated on load.
     a ctheorems `#thm-restate(…)` gets one of every earlier block marked
     `restate: true` or `defer: true` (not `thm-display`, nor `final: true`).
 - Environments and block calls compile as one unit, so they look exactly as exported.
+- The space between two blocks is Typst's: measured once per header from samples
+  (paragraph, heading levels, formula, item, each environment used), so the
+  header's `set block(…)` and heading rules apply.
 - A block that fails keeps its last good render and a red dot. A code piece or call
   that fails shows its source on red instead, editable in place.
 - The block being typed in breaks its lines greedily until the caret leaves it.
