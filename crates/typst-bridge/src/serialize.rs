@@ -1253,12 +1253,17 @@ fn is_bracket_group(row: &MathRow) -> bool {
     depth == 0
 }
 
-/// A base that can take `^`/`_` directly: exactly one atom.
+/// A base that can take `^`/`_` directly: exactly one atom, call or text
+/// (Typst takes `hat(x)^2`, `"Ker"_v` whole).
 fn is_simple_base(base: &MathRow) -> bool {
     matches!(
         base.nodes.as_slice(),
         [MathNode {
-            kind: MathKind::Sym(_) | MathKind::Ident(_) | MathKind::Num(_),
+            kind: MathKind::Sym(_)
+                | MathKind::Ident(_)
+                | MathKind::Num(_)
+                | MathKind::Call { .. }
+                | MathKind::Text(_),
             ..
         }]
     )
@@ -1960,6 +1965,11 @@ mod tests {
             panic!()
         };
         assert!(matches!(row.nodes[0].kind, MathKind::Scripts { .. }));
+        // On a call or text too: Typst takes `hat(x)^2` whole.
+        let src = "$ attach(hat(x), t: 2) + attach(\"Ker\", b: v) $";
+        let doc = crate::import_typ(src);
+        let readable = serialize_block_styled(&doc.blocks[0], Style::Readable).0;
+        assert_eq!(readable, "$ hat(x)^2 + \"Ker\"_v $");
 
         // Typed: `attach(` makes the base and six empty scripts.
         let mut d = Document::empty();
