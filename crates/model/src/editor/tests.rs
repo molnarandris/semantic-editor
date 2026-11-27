@@ -1223,9 +1223,9 @@ fn types_the_entropy_bound_structurally() {
     e.insert_text("/");
     assert_eq!(display_of(&e, 0), "S ≤ frac(log χ, )");
     assert_eq!(labels(&e), ["display math", "fraction", "denominator"]);
-    e.insert_text("(2");
+    e.insert_text("2");
     assert_eq!(labels(&e), ["display math", "fraction", "denominator"]);
-    e.insert_text(")");
+    e.move_right();
     assert_eq!(labels(&e), ["display math"]);
     assert_eq!(e.caret().offset, 3, "just after the fraction");
     e.insert_text(" + c");

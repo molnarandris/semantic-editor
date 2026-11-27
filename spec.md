@@ -118,7 +118,7 @@ structure as soon as it is unambiguous.
   Letters form identifiers; a finished word becomes a Typst symbol, call or
   operator, else code (as in Typst: a typo fails and shows on red, the header's
   names work). Text is only typed with `"`, and edited in place like code. `/`, `^`,
-  `_` take the previous operand; `(` groups; `,` moves between arguments; `'`
+  `_` take the previous operand; `(` groups (a visible bracket, also in an empty script or fraction part); `,` moves between arguments; `'`
   primes; `"` text; `&` and `\` + space for aligned lines. Tab visits empty slots.
   From the second letter of a name, a list offers Typst's symbols (with their
   variants), functions and operators starting with it, those the document uses most

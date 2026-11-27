@@ -6,7 +6,8 @@
 //! Math input follows Typst where it can: letters form identifiers until a
 //! space or another key ends the word (`log`, `chi` → χ, `\alpha` → α),
 //! `/` takes the previous operand or a parenthesized group as numerator,
-//! `^`/`_` attach scripts, and `(` … `)` in an empty slot only groups.
+//! `^`/`_` attach scripts, and `)` leaves the arguments of a call typed
+//! with `(`.
 //! Raw Typst blocks are not editable here.
 
 use std::collections::HashSet;
@@ -127,7 +128,7 @@ pub struct Editor {
     /// is not stored (Typst would collapse it) but goes in with the text
     /// typed next there, so `foo| bar` + ` x` gives `foo x bar`.
     held_space: Option<CursorPath>,
-    /// Rows opened with a `(` that was swallowed; `)` leaves them.
+    /// Call arguments opened with `(` (`sqrt(`); `)` leaves them.
     groups: HashSet<NodeId>,
     /// Typst's symbol names with modifiers (`times.o` → ⊗), provided by the
     /// GUI from the Typst bridge. Without it, a small built-in table is used.

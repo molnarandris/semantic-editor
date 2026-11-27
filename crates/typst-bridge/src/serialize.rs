@@ -1997,12 +1997,18 @@ mod tests {
     fn readable_style() {
         assert_eq!(readable("1/2"), "$ 1/2 $");
         assert_eq!(readable("(a+b)/2"), "$ (a + b)/2 $");
-        assert_eq!(readable("S <= (log chi)/(2) + c"), "$ S ≤ (log χ)/2 + c $");
+        let imported = |src: &str| {
+            let doc = crate::import_typ(src);
+            serialize_block_styled(&doc.blocks[0], Style::Readable).0
+        };
+        assert_eq!(imported("$ S <= (log chi)/(2) + c $"), "$ S ≤ (log χ)/2 + c $");
         assert_eq!(readable("x^2"), "$ x^2 $");
-        assert_eq!(readable("x^(n+1)_i"), "$ x^(n + 1)_i $");
+        assert_eq!(imported("$ x^(n+1)_i $"), "$ x^(n + 1)_i $");
+        // Typed, a `(` in a script is a bracket that shows.
+        assert_eq!(readable("x_(i)"), "$ x_((i)) $");
         assert_eq!(readable("f(x, y)"), "$ f(x, y) $");
         assert_eq!(readable("sin(x)"), "$ sin (x) $");
-        assert_eq!(readable("lim_(n -> oo) a"), "$ lim_(n → ∞) a $");
+        assert_eq!(imported("$ lim_(n -> oo) a $"), "$ lim_(n → ∞) a $");
         assert_eq!(readable("(a b)^2"), "$ (a b)^2 $");
         assert_eq!(readable("/"), "$ #sem-slot()/#sem-slot() $");
     }

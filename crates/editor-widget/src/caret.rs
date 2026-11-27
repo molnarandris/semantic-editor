@@ -1976,7 +1976,8 @@ mod tests {
         d.blocks = vec![b];
         let mut e = model::Editor::new(d);
         e.set_symbol_resolver(typst_bridge::resolve_symbol);
-        e.insert_text("sum_(i,j) ");
+        e.insert_text("sum_(i,j)");
+        e.move_right();
         let block = e.doc().blocks[0].clone();
         let l = layout_of(&block, 300.0);
         let s = stops(&block, Some(&l));

@@ -873,11 +873,6 @@ impl Editor {
                 self.word = Some(self.caret.clone());
                 true
             }
-            // In an `lr`, brackets are what it scales: `(` is a bracket.
-            '(' if p.nested() && p.len == 0 && !self.in_lr(&p) => {
-                self.groups.insert(p.row);
-                true
-            }
             ')' if self.groups.contains(&p.row) => self.escape() || changed,
             ',' if self.next_argument(&p) => true,
             ';' if self.in_matrix(&p) => self.new_case(&p),
@@ -1114,16 +1109,6 @@ impl Editor {
             }
         }
         node
-    }
-
-    /// Whether the caret's row is the argument of an `lr` call.
-    fn in_lr(&self, p: &RowPos) -> bool {
-        let Some((parent, j, Step::Arg(_))) = p.parent() else {
-            return false;
-        };
-        self.row_id_at(p.block, &parent)
-            .and_then(|prow| self.row_nodes(prow).get(j))
-            .is_some_and(|n| matches!(&n.kind, MathKind::Call { name, .. } if name == "lr"))
     }
 
     /// The innermost call taking more arguments (`cases`) with the caret in
