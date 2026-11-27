@@ -131,6 +131,11 @@ impl Walker<'_> {
         self.ranges
             .entry(span)
             .or_insert_with(|| {
+                // Only the block's own source: a span in a package's file
+                // (ctheorems' "Proof.") has offsets in that file.
+                if span.id() != Some(world.main()) {
+                    return None;
+                }
                 let range = world.range(span)?;
                 let leaf = world
                     .source(span.id()?)
@@ -356,6 +361,42 @@ mod tests {
         // "5 " comes first.
         assert!(l.glyphs[0].rect.x > 5.0, "{:?}", l.glyphs[0].rect);
         assert_eq!(l.glyphs[0].chars, 0..1);
+    }
+
+    /// What another file draws (a package's text, ctheorems' "Proof.") is
+    /// no node's: its spans' offsets are in that file, and would otherwise
+    /// land on whatever node the block has at those offsets.
+    #[test]
+    fn other_files_draw_no_nodes() {
+        // "Proof." at an offset in `lib.typ` that the paragraph's long text
+        // also covers in the block's source.
+        let lib = format!("// {}\n#let lab = [Proof.]", "x".repeat(800));
+        let mut files = model::Files::default();
+        files.insert("lib.typ", lib.into_bytes());
+        let mut d = Document::empty();
+        let (code, text) = (d.code_inline("lab"), d.text(&"a ".repeat(400)));
+        let tid = text.id;
+        let block = d.paragraph(vec![code, text]);
+        let (snippet, map) = serialize_block(&block);
+        let around = Around {
+            header: "#import \"lib.typ\": lab".into(),
+            ..Around::default()
+        };
+        let mut world = BridgeWorld::new();
+        world.set_files(files);
+        let (src, offset) = block_document(&around, &snippet, 300.0);
+        let doc = compile(&mut world, &src).unwrap();
+        let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
+        let count: usize = l
+            .glyphs
+            .iter()
+            .filter(|g| g.node == tid)
+            .map(|g| g.chars.len())
+            .sum();
+        assert!(
+            count <= 800,
+            "the text's chars, not \"Proof.\" too: {count}"
+        );
     }
 
     /// A function of the header called in a formula: what its body draws
