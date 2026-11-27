@@ -324,8 +324,11 @@ fn row_stops(
                 depth + 1,
             ));
         }
+        // Inside a node: the baseline of the node's line.
         let child_line = if wrapped {
             wrap_lines[wrap_of[k]]
+        } else if lines.len() > 1 {
+            line + lines[i].y - lines[0].y
         } else {
             line
         };
@@ -509,7 +512,19 @@ fn content_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
             inline_stops(block, inlines, l)
         }
         Block::DisplayMath(row) => {
-            let line = match (top, l.box_of(block.id)) {
+            // The baseline of its first line: the stops of the lines after
+            // a `\` are moved down from it.
+            let first = row
+                .nodes
+                .split(|n| n.kind == MathKind::Linebreak)
+                .next()
+                .and_then(|nodes| {
+                    nodes
+                        .iter()
+                        .filter_map(|n| l.box_of(n.id))
+                        .reduce(|a, b| a.union(&b))
+                });
+            let line = match (top, first.or_else(|| l.box_of(block.id))) {
                 (false, Some(r)) => line_near(l, r),
                 _ => l.baseline,
             };
@@ -1694,6 +1709,61 @@ mod tests {
             of(id2)[0].top > of(id1)[0].bottom - 0.1,
             "second paragraph below"
         );
+    }
+
+    /// A formula split with `\\` in an environment, with text below: each
+    /// stop is on the line it is drawn on (scripts too), the lines in order
+    /// down the page, so ↓ from the first line reaches the second.
+    #[test]
+    fn split_formula_lines_in_environment() {
+        let header = "#let lemma(body) = block(width: 100%)[*Lemma 1.* #emph(body)]";
+        let mut d = Document::empty();
+        let (x, i, y, j) = (d.ident("x"), d.ident("i"), d.ident("y"), d.ident("j"));
+        let (xi, yj) = (
+            d.scripts(vec![x], None, Some(vec![i])),
+            d.scripts(vec![y], None, Some(vec![j])),
+        );
+        let brk = d.node(MathKind::Linebreak);
+        let display = d.display(vec![xi, brk, yj]);
+        let text = d.text("Below");
+        let p = d.paragraph(vec![text]);
+        let env = d.env("lemma", vec![display, p]);
+        let mut world = BridgeWorld::new();
+        let (snippet, map) = serialize_block(&env);
+        let around = Around {
+            header: header.into(),
+            ..Around::default()
+        };
+        let (src, offset) = block_document(&around, &snippet, 300.0);
+        let doc = compile(&mut world, &src).unwrap();
+        let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
+        let s: Vec<Stop> = stops(&env, Some(&l))
+            .into_iter()
+            .filter(|s| !s.label)
+            .collect();
+        let lines = lines(&s);
+        let mids: Vec<f64> = lines
+            .iter()
+            .map(|l| {
+                let mut m: Vec<f64> = l.iter().map(|&i| (s[i].top + s[i].bottom) / 2.0).collect();
+                m.sort_by(f64::total_cmp);
+                m[m.len() / 2]
+            })
+            .collect();
+        assert!(
+            mids.windows(2).all(|w| w[0] < w[1]),
+            "lines out of order: {mids:?}"
+        );
+        // `j` (in the second line's subscript) is on the line of `y`.
+        let line_of = |path: &[Step]| {
+            lines
+                .iter()
+                .position(|l| l.iter().any(|&k| s[k].cursor.path == path))
+        };
+        let base = [Step::Index(2), Step::Base];
+        let sub = [Step::Index(2), Step::Sub];
+        assert_eq!(line_of(&sub), line_of(&base));
+        assert_ne!(line_of(&base), line_of(&[Step::Index(0), Step::Base]));
     }
 
     /// A title's stops come between "just before" and the body, inside the
