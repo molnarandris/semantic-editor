@@ -130,7 +130,8 @@ struct Cached {
 /// equation's number) no longer counts as the nodes after its element's start.
 /// 3: the end state's values are Typst source (theorem states chained).
 /// 4: label targets carry the heading counter and theorem states there.
-const LAYOUT_VERSION: u32 = 4;
+/// 5: what another file (a package) draws is no node's.
+const LAYOUT_VERSION: u32 = 5;
 
 fn cache_key(job: &CompileJob) -> u64 {
     let mut h = DefaultHasher::new();
