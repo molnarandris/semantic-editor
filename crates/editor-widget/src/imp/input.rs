@@ -555,14 +555,18 @@ impl SemEditor {
                 if let Some(l) = lines.get(target) {
                     return pick(&stops, l, x);
                 }
+                // On the first (last) line of the document: to its start
+                // (end), as in a text editor.
                 let count = self.views.borrow().len();
-                let next = if down {
-                    index + 1
-                } else {
-                    index.checked_sub(1)?
+                let edge =
+                    || caret::line_edge(&stops, &lines[line], down).map(|s| s.cursor.clone());
+                let next = match index.checked_sub(1) {
+                    _ if down => index + 1,
+                    Some(prev) => prev,
+                    None => return edge(),
                 };
                 if next >= count {
-                    return None;
+                    return edge();
                 }
                 let stops = self.block_stops(next);
                 let lines = caret::lines(&stops);
