@@ -2001,7 +2001,10 @@ mod tests {
             let doc = crate::import_typ(src);
             serialize_block_styled(&doc.blocks[0], Style::Readable).0
         };
-        assert_eq!(imported("$ S <= (log chi)/(2) + c $"), "$ S ≤ (log χ)/2 + c $");
+        assert_eq!(
+            imported("$ S <= (log chi)/(2) + c $"),
+            "$ S ≤ (log χ)/2 + c $"
+        );
         assert_eq!(readable("x^2"), "$ x^2 $");
         assert_eq!(imported("$ x^(n+1)_i $"), "$ x^(n + 1)_i $");
         // Typed, a `(` in a script is a bracket that shows.
