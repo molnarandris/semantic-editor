@@ -403,7 +403,7 @@ impl SemEditor {
         let x = self.goal_x.get().unwrap_or(current.x);
         self.goal_x.set(Some(x));
         let stops = self.block_stops(index);
-        caret::nearest_in_row(&stops, &t.path, x).map_or(t, |s| s.cursor.clone())
+        caret::nearest_in_row(&stops, &t, x).map_or(t, |s| s.cursor.clone())
     }
 
     /// The labels offered while a reference is typed: those containing what

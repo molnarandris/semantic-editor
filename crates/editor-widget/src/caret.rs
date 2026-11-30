@@ -1138,11 +1138,13 @@ pub fn heading_at(stops: &[Stop], x: f64, y: f64) -> Option<model::NodeId> {
     })
 }
 
-/// The stop for `path` nearest to `x` (↑/↓ into a given row).
-pub fn nearest_in_row<'a>(stops: &'a [Stop], path: &[Step], x: f64) -> Option<&'a Stop> {
+/// The stop in `row` (the row's cursor: its block and path) nearest to `x`
+/// (↑/↓ into a given row). The block too: an environment's stops are those
+/// of all its blocks, and two formulas can have a row at the same path.
+pub fn nearest_in_row<'a>(stops: &'a [Stop], row: &CursorPath, x: f64) -> Option<&'a Stop> {
     stops
         .iter()
-        .filter(|s| s.cursor.path == path)
+        .filter(|s| s.cursor.block == row.block && s.cursor.path == row.path)
         .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
 }
 
@@ -1267,6 +1269,50 @@ mod tests {
         let (caret, frame) = right("a $(x+y)^*");
         assert!(frame > bare + 3.0, "{bare} → {frame}");
         assert!((caret - frame).abs() < 0.01, "{caret} {frame}");
+    }
+
+    /// ↑/↓ into a row (a script's base) stays in the caret's formula,
+    /// though another formula of the same environment has a row at the same
+    /// path nearer the column.
+    #[test]
+    fn row_moves_stay_in_their_formula() {
+        let mut d = Document::empty();
+        // Centred: the long formula's `A` far left, the short one's `B`
+        // near the middle.
+        let (a, i) = (d.ident("A"), d.ident("i"));
+        let mut long = vec![d.scripts(vec![a], None, Some(vec![i]))];
+        for name in ["x", "y", "z", "w"] {
+            long.push(d.sym("+"));
+            long.push(d.ident(name));
+        }
+        let one = d.display(long);
+        let (b, j) = (d.ident("B"), d.ident("j"));
+        let short = d.scripts(vec![b], None, Some(vec![j]));
+        let two = d.display(vec![short]);
+        let base = vec![Step::Index(0), Step::Base];
+        let row = cursor(&one, base.clone(), 0);
+        let env = d.env("proof", vec![one, two]);
+        let mut world = BridgeWorld::new();
+        let (snippet, map) = serialize_block(&env);
+        let around = Around {
+            header: "#let proof(body) = block(width: 100%, body)".into(),
+            ..Around::default()
+        };
+        let (src, offset) = block_document(&around, &snippet, 300.0);
+        let doc = compile(&mut world, &src).unwrap();
+        let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
+        let s = stops(&env, Some(&l));
+        let at = |block| {
+            s.iter()
+                .find(|s| s.cursor.path == base && s.cursor.block == block)
+                .unwrap()
+                .x
+        };
+        let other = env.kind.body().unwrap()[1].id;
+        let middle = at(other);
+        assert!((middle - 150.0).abs() < 20.0 && at(row.block) < 120.0);
+        let got = nearest_in_row(&s, &row, middle).unwrap();
+        assert_eq!(got.cursor.block, row.block);
     }
 
     fn layout_of(block: &BlockNode, width: f64) -> BlockLayout {
