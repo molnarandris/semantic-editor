@@ -1243,6 +1243,32 @@ mod tests {
         e.insert_text(text);
     }
 
+
+    /// A `*` script on brackets (written `attach(..., t: *)`) has a box:
+    /// the caret goes after it and the formula's frame covers it.
+    #[test]
+    fn star_script_on_brackets_has_a_box() {
+        let right = |keys: &str| {
+            let mut e = model::Editor::default();
+            e.insert_text(keys);
+            let block = e.doc().blocks[0].clone();
+            let model::Block::Paragraph(p) = &block.kind else {
+                unreachable!()
+            };
+            let l = layout_of(&block, 300.0);
+            let last = super::stops(&block, Some(&l))
+                .iter()
+                .filter(|s| s.cursor.path.len() > 1)
+                .map(|s| s.x)
+                .fold(0.0, f64::max);
+            (last, l.box_of(p[1].id).unwrap().right())
+        };
+        let (_, bare) = right("a $(x+y)");
+        let (caret, frame) = right("a $(x+y)^*");
+        assert!(frame > bare + 3.0, "{bare} → {frame}");
+        assert!((caret - frame).abs() < 0.01, "{caret} {frame}");
+    }
+
     fn layout_of(block: &BlockNode, width: f64) -> BlockLayout {
         let mut world = BridgeWorld::new();
         let (snippet, map) = serialize_block(block);

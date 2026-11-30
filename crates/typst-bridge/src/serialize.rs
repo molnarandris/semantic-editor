@@ -924,8 +924,16 @@ impl Writer {
             MathKind::Sym(s) => {
                 let literal =
                     w.style == Style::Readable && w.args == 0 && matches!(s.as_str(), "," | ";");
-                w.out
-                    .push_str(&if literal { s.clone() } else { sym_source(s) });
+                if w.style == Style::Edit && s == "*" {
+                    // Typst draws a math `*` as `∗`, but in a call's
+                    // argument (`attach(x, t: *)`) that glyph loses its
+                    // span: no box, so the caret and the formula's frame
+                    // stop before it. `∗` keeps it; same glyph.
+                    w.out.push('∗');
+                } else {
+                    w.out
+                        .push_str(&if literal { s.clone() } else { sym_source(s) });
+                }
             }
             MathKind::Ident(s) => w.out.push_str(&ident_source(s, w.style)),
             MathKind::Num(s) => w.out.push_str(&num_source(s)),

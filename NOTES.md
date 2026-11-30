@@ -151,6 +151,9 @@ Learned the hard way (blurry text that Typesetter did not have):
   pairs only `( [ {`, so a `⟨ ⟩`-like bracket that would pair with anything but
   its own kind is written by name (`chevron.r`, which does not pair);
   `stray_brackets` in the serializer. Matching ones (`⟨a, b⟩`) stay Unicode.
+- A math `*` in a call's argument (`attach((x), t: *)`, how scripts on brackets
+  and calls are written) is drawn as `∗` without its span, so it gets no box (caret
+  and inline frame stop before it). The editor writes `∗`: same glyph, span kept.
 - In a block page of auto height, footnotes go under the paragraph after a separator.
 - Footnotes inside `hide`, `place` or a clipped box are still printed, whatever the
   show rules (why a restated block with a footnote shows it twice).
