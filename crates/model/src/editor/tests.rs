@@ -2191,6 +2191,11 @@ fn bibliography_and_citations() {
     assert!(e.go_back());
     assert_eq!(e.caret(), &before);
     assert!(!e.follow_ref("unknown"));
+    // A second time: the caret goes to the one there is.
+    e.set_caret(before);
+    assert!(e.insert_block(NewBlock::Bibliography));
+    assert_eq!(e.doc().blocks.len(), 2);
+    assert_eq!(e.caret().block, e.doc().blocks[1].id);
 }
 
 /// The title block goes to the start of the document, once; its fields

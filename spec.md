@@ -282,7 +282,8 @@ structure as soon as it is unambiguous.
   labels.
 - Dialogs edit the header, code, diagrams, the bibliography and the title fields,
   with a live preview; Typst source is highlighted (markup, or code alone in
-  diagrams and code in formulas).
+  diagrams and code in formulas). Insert Title and Insert Bibliography open the
+  document's one title or bibliography if it has one.
 
 ## Known limits
 

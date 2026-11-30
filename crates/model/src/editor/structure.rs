@@ -401,6 +401,18 @@ impl Editor {
             return false;
         };
         if kind == NewBlock::Bibliography {
+            // A document has one bibliography: the caret goes to it, and
+            // the window opens it for editing.
+            if let Some(b) = self
+                .doc
+                .blocks
+                .iter()
+                .find(|b| matches!(b.kind, Block::Bibliography(_)))
+            {
+                let at = cursor(b.id, vec![], 0);
+                self.set_caret(at);
+                return true;
+            }
             // At the top level, after the caret's top-level block.
             let Some(index) = self.doc.top_index(self.caret.block) else {
                 return false;
