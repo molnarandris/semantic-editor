@@ -311,6 +311,27 @@ impl SemEditor {
         }
     }
 
+    /// Put `bytes` in project file `path`: whether it changed.
+    pub fn set_file(&self, path: &str, bytes: Vec<u8>) -> bool {
+        let imp = self.imp();
+        let changed = imp.editor.borrow_mut().set_file(path, bytes);
+        if changed {
+            imp.after_command(true);
+        }
+        changed
+    }
+
+    /// Make `source` the bibliography (see `Editor::set_bibliography`):
+    /// whether it changed.
+    pub fn set_bibliography(&self, source: &str) -> bool {
+        let imp = self.imp();
+        let changed = imp.editor.borrow_mut().set_bibliography(source);
+        if changed {
+            imp.after_command(true);
+        }
+        changed
+    }
+
     /// Remove project file `path` if the document does not use it.
     pub fn delete_file(&self, path: &str) {
         let imp = self.imp();

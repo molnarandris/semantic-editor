@@ -2198,6 +2198,24 @@ fn bibliography_and_citations() {
     assert_eq!(e.caret().block, e.doc().blocks[1].id);
 }
 
+/// A bibliography set from the chat: a new block at the end, then that
+/// block's source; a project file set, each one undo step.
+#[test]
+fn set_bibliography_and_file() {
+    let mut e = Editor::default();
+    e.insert_text("Text");
+    assert!(e.set_bibliography("@misc{a,}"));
+    assert_eq!(e.doc().blocks.len(), 2);
+    assert!(e.set_bibliography("@misc{b,}"));
+    assert_eq!(e.doc().blocks.len(), 2);
+    assert_eq!(e.doc().bib_keys(), ["b"]);
+    assert!(!e.set_bibliography("@misc{b,}"));
+    assert!(e.set_file("defs.typ", b"#let x = 1".to_vec()));
+    assert!(!e.set_file("defs.typ", b"#let x = 1".to_vec()));
+    assert!(e.undo());
+    assert_eq!(e.doc().files.get("defs.typ"), None);
+}
+
 /// The title block goes to the start of the document, once; its fields
 /// round-trip through its source.
 #[test]

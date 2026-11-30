@@ -223,6 +223,12 @@ structure as soon as it is unambiguous.
     rest of that answer is shown with the proposed header in force. Claude is
     told to put definitions and imports there, and to prefer ctheorems 2.0.0
     for theorem-like environments the paper does not define its own way.
+  - The project's text files follow the paper, each in `<file path="…">`; the
+    bibliography is `refs.bib`; pictures are only named. Claude rewrites a whole
+    file, or makes one, with `#file("refs.bib", ```` … ````)`: a card like the
+    header's with Apply (undoable); `refs.bib` sets the bibliography block (a
+    new one at the end if there is none). A new file is kept only if the paper
+    reads it.
   - A replacement from Claude, for one edit repeated in many places (a wrongly
     imported `hat`, a renamed notation): Claude writes only the rule, the app
     finds the places, so the answer stays short however many there are.

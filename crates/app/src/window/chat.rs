@@ -29,7 +29,7 @@ use crate::replace::{Pair, Places};
 /// The text colour of a remark card (cream in either theme).
 const REMARK_TEXT: &str = "#2e2a22";
 
-type Paper = Box<dyn Fn() -> String>;
+type Paper = Box<dyn Fn() -> chat::Project>;
 /// The paper's header and labels, for an answer to be shown with.
 type Context = Box<dyn Fn() -> (String, Vec<Outside>)>;
 type Follow = Box<dyn Fn(Place)>;
@@ -54,6 +54,11 @@ pub struct RemarkHooks {
     pub show: Box<dyn Fn(u64)>,
 }
 
+/// A project file's text by its path.
+type FileText = dyn Fn(&str) -> Option<String>;
+/// Replace a project file's text (path, text): whether it was.
+type SetFile = dyn Fn(&str, &str) -> bool;
+
 /// What the chat asks of the paper for a change Claude proposes.
 pub struct ChangeHooks {
     /// The blocks' Typst now, `None` if they are not in the paper (or not
@@ -65,6 +70,11 @@ pub struct ChangeHooks {
     pub header: Box<dyn Fn() -> String>,
     /// Replace the header: whether it was.
     pub set_header: Box<dyn Fn(&str) -> bool>,
+    /// A project file's text now (empty if there is none), `None` if it is
+    /// not text (a picture).
+    pub file: Box<FileText>,
+    /// Replace a project file's text (path, text): whether it was.
+    pub set_file: Box<SetFile>,
 }
 
 /// A replacement's places in the paper now.
@@ -333,8 +343,8 @@ impl ChatPane {
         this
     }
 
-    /// Call `f` for the paper's Typst when a question is asked.
-    pub fn connect_paper(&self, f: impl Fn() -> String + 'static) {
+    /// Call `f` for the paper's Typst and files when a question is asked.
+    pub fn connect_paper(&self, f: impl Fn() -> chat::Project + 'static) {
         *self.paper.borrow_mut() = Some(Box::new(f));
     }
 
@@ -515,13 +525,13 @@ impl ChatPane {
             quote: self.quote.borrow().clone(),
         };
         let picture = self.quote_paintable.borrow().clone();
-        let paper = self
+        let project = self
             .paper
             .borrow()
             .as_ref()
             .map(|f| f())
             .unwrap_or_default();
-        let prompt = chat::prompt(&paper, &self.messages.borrow(), &question);
+        let prompt = chat::prompt(&project, &self.messages.borrow(), &question);
         self.set_input("");
         self.set_quote(None, None);
         self.append(&question, picture.as_ref());
@@ -687,6 +697,7 @@ impl ChatPane {
                     view.append(&self.change(block, to, &text, header))
                 }
                 chat::Part::Header { text } => view.append(&self.header_change(&text)),
+                chat::Part::File { path, text } => view.append(&self.file_change(&path, &text)),
                 chat::Part::Replace { about, pairs } => {
                     view.append(&self.replacement(&about, pairs))
                 }
@@ -850,10 +861,46 @@ impl ChatPane {
         card
     }
 
-    /// A new header Claude proposes, as a card: the lines it changes
-    /// (removed ones struck out, added ones marked, a line around each
-    /// change) and Apply.
+    /// A new header Claude proposes, as a card (see [`Self::text_change`]).
     fn header_change(&self, text: &str) -> gtk::Box {
+        let Some(hooks) = self.change_hooks.borrow().clone() else {
+            return gtk::Box::new(gtk::Orientation::Vertical, 0);
+        };
+        let old = (hooks.header)();
+        let set = move |text: &str| (hooks.set_header)(text);
+        self.text_change("Header", &old, text, "Replace the Header", set)
+    }
+
+    /// A project file Claude rewrites, as a card (see
+    /// [`Self::text_change`]); a file not there yet is new. A picture is
+    /// not changed: the card says so.
+    fn file_change(&self, path: &str, text: &str) -> gtk::Box {
+        let Some(hooks) = self.change_hooks.borrow().clone() else {
+            return gtk::Box::new(gtk::Orientation::Vertical, 0);
+        };
+        let Some(old) = (hooks.file)(path) else {
+            let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            card.append(&note(&format!(
+                "A change of {path}, not a text file: not applied."
+            )));
+            return card;
+        };
+        let path_owned = path.to_string();
+        let set = move |text: &str| (hooks.set_file)(&path_owned, text);
+        self.text_change(path, &old, text, "Replace the File", set)
+    }
+
+    /// A whole text Claude rewrites (the header, a file), as a card titled
+    /// `title`: the lines it changes (removed ones struck out, added ones
+    /// marked, a line around each change) and Apply, which calls `set`.
+    fn text_change(
+        &self,
+        title: &str,
+        old: &str,
+        text: &str,
+        tooltip: &str,
+        set: impl Fn(&str) -> bool + 'static,
+    ) -> gtk::Box {
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["card"])
@@ -868,19 +915,15 @@ impl ChatPane {
             .build();
         card.append(&inner);
         let title = gtk::Label::builder()
-            .label("Header")
+            .label(title)
             .xalign(0.0)
             .css_classes(["caption-heading"])
             .build();
         inner.append(&title);
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        let Some(hooks) = self.change_hooks.borrow().clone() else {
-            return card;
-        };
-        let old = (hooks.header)();
         let lines = gtk::Label::builder()
             .use_markup(true)
-            .label(diff_markup(&old, text))
+            .label(diff_markup(old, text))
             .xalign(0.0)
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -890,12 +933,12 @@ impl ChatPane {
         inner.append(&lines);
         inner.append(&row);
         if old == text {
-            row.append(&note("No change: the header is already this."));
+            row.append(&note("No change: it is already this."));
             return card;
         }
         let apply = gtk::Button::builder()
             .label("Apply")
-            .tooltip_text("Replace the Header")
+            .tooltip_text(tooltip)
             .hexpand(true)
             .halign(gtk::Align::End)
             .css_classes(["caption"])
@@ -906,7 +949,7 @@ impl ChatPane {
                 return;
             };
             row.remove(apply);
-            let done = match (hooks.set_header)(&text) {
+            let done = match set(&text) {
                 true => "Applied (Undo takes it back).",
                 false => "Not applied: this is an old version.",
             };

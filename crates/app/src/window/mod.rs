@@ -276,9 +276,15 @@ impl Window {
         self.chat.connect_paper(move || match weak.upgrade() {
             Some(this) => {
                 this.apply_block_edit();
-                typst_bridge::serialize_document_with_ids(&this.editor.document())
+                let doc = this.editor.document();
+                let (files, others) = crate::file::chat_files(&doc);
+                crate::chat::Project {
+                    paper: typst_bridge::serialize_document_with_ids(&doc),
+                    files,
+                    others,
+                }
             }
-            None => String::new(),
+            None => Default::default(),
         });
         let weak = Rc::downgrade(self);
         self.chat.connect_context(move || match weak.upgrade() {
@@ -333,6 +339,7 @@ impl Window {
         });
         let (current, apply) = (Rc::downgrade(self), Rc::downgrade(self));
         let (header, set_header) = (Rc::downgrade(self), Rc::downgrade(self));
+        let (file, set_file) = (Rc::downgrade(self), Rc::downgrade(self));
         self.chat.connect_changes(chat::ChangeHooks {
             current: Box::new(move |block, to| {
                 let this = current.upgrade()?;
@@ -374,6 +381,30 @@ impl Window {
                 this.apply_block_edit();
                 this.editor.set_header(text);
                 this.editor.header() == text
+            }),
+            file: Box::new(move |path| {
+                let this = file.upgrade()?;
+                let doc = this.editor.document();
+                match crate::file::file_text(&doc, path) {
+                    Some(text) => Some(text),
+                    // Not there yet: a new text file.
+                    None if doc.files.get(path).is_none() => Some(String::new()),
+                    None => None,
+                }
+            }),
+            set_file: Box::new(move |path, text| {
+                let Some(this) = set_file.upgrade() else {
+                    return false;
+                };
+                if !crate::file::safe_path(path) {
+                    return false;
+                }
+                this.apply_block_edit();
+                if path == typst_bridge::bib::BIB_FILE {
+                    this.editor.set_bibliography(text.trim_end())
+                } else {
+                    this.editor.set_file(path, text.as_bytes().to_vec())
+                }
             }),
         });
         let (find, apply) = (Rc::downgrade(self), Rc::downgrade(self));

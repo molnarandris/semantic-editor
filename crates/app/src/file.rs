@@ -215,6 +215,45 @@ pub fn project_files(doc: &Document) -> model::Files {
     files
 }
 
+/// The project's files as Claude reads them in the chat: the text files
+/// (the bibliography as `refs.bib` first) with their text, ending in a
+/// line break, and the paths of the others (pictures).
+pub fn chat_files(doc: &Document) -> (Vec<(String, String)>, Vec<String>) {
+    let bib = typst_bridge::bib::BIB_FILE;
+    let (mut texts, mut others) = (vec![], vec![]);
+    if let Some(text) = file_text(doc, bib) {
+        texts.push((bib.to_string(), text));
+    }
+    for (path, bytes) in doc.files.iter().filter(|(p, _)| *p != bib) {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => texts.push((path.to_string(), with_line_break(text))),
+            Err(_) => others.push(path.to_string()),
+        }
+    }
+    (texts, others)
+}
+
+/// The text of project file `path` (`refs.bib`: the bibliography block's
+/// source), ending in a line break; `None` if there is no such file or it
+/// is not text.
+pub fn file_text(doc: &Document, path: &str) -> Option<String> {
+    if path == typst_bridge::bib::BIB_FILE {
+        return doc.blocks.iter().find_map(|b| match &b.kind {
+            model::Block::Bibliography(source) => Some(with_line_break(source)),
+            _ => None,
+        });
+    }
+    let text = std::str::from_utf8(doc.files.get(path)?).ok()?;
+    Some(with_line_break(text))
+}
+
+fn with_line_break(text: &str) -> String {
+    match text.ends_with('\n') || text.is_empty() {
+        true => text.to_string(),
+        false => format!("{text}\n"),
+    }
+}
+
 /// Whether `path` stays inside the project: relative, no `..`.
 pub fn safe_path(path: &str) -> bool {
     !path.is_empty()

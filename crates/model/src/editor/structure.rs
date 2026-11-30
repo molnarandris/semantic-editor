@@ -559,6 +559,47 @@ impl Editor {
         self.commit(vec![op], after, Last::Other)
     }
 
+    /// Put `bytes` in project file `path` (a new file, or in place of what
+    /// is there), one undo step: whether it changed.
+    pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> bool {
+        if self.doc.files.get(path) == Some(&bytes[..]) {
+            return false;
+        }
+        let op = Op::SetFile {
+            path: path.into(),
+            bytes: Some(bytes),
+        };
+        let after = self.caret.clone();
+        self.commit(vec![op], after, Last::Other)
+    }
+
+    /// Make `source` the bibliography: the document's bibliography block's,
+    /// or a new one at the end. Whether it changed.
+    pub fn set_bibliography(&mut self, source: &str) -> bool {
+        let old = self
+            .doc
+            .blocks
+            .iter()
+            .find(|b| matches!(b.kind, Block::Bibliography(_)))
+            .map(|b| b.id);
+        if let Some(id) = old {
+            return self.set_block_source(id, source);
+        }
+        let block = self.doc.bibliography_block(source);
+        let op = Op::Replace {
+            seq: Place {
+                parent: None,
+                index: 0,
+            }
+            .seq(),
+            index: self.doc.blocks.len(),
+            count: 0,
+            items: Items::Blocks(vec![block]),
+        };
+        let after = self.caret.clone();
+        self.commit(vec![op], after, Last::Other)
+    }
+
     /// A title block at the start of the document, or the caret onto the one
     /// there is.
     fn insert_title(&mut self) -> bool {

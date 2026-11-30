@@ -74,6 +74,11 @@ From the user's list of 2026-11-15, one group at a time:
     search looked up rows in the whole paper per position (700 ms per key).
     Now 17 ms per frame and about 20 + 40 ms per key at worst (one letter,
     959 places): done, awaiting the user's test.
+17. "Why can't claude edit the bibliography? … It should be able to edit
+    everything within the zipped folder." Claude now reads the project's text
+    files (the bibliography as `refs.bib`) and proposes a whole file with
+    `#file("path", ```` … ````)`, a card with Apply; pictures only named:
+    done, awaiting the user's test.
 
 Then the planned features:
 

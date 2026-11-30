@@ -63,7 +63,13 @@ the same list (not one inside an environment and one outside), as one change; \
 never use two changes for one edit, and never an empty one. The paper's \
 header (its imports, definitions and rules) is between /* header */ and /* \
 end of header */; to change it, write #change(header: true)[the whole new \
-header], before the changes that need it. To make one edit in many places \
+header], before the changes that need it. The project's text files follow \
+the paper, each between <file path=\"…\"> and </file>; refs.bib is the \
+bibliography, which @key cites. To change a file or make a new one, write, \
+on a line of its own, #file(\"refs.bib\", ```` newline the whole new file \
+newline ````): it replaces the whole file, so write all of it; a new file \
+is kept only if the paper reads it (e.g. #import it in the header). Pictures \
+cannot be changed. To make one edit in many places \
 (a notation renamed, a call written wrongly throughout), do not write a \
 change per block: write, on a line of its own, #replace(about: \"what it \
 does\", (`find`, `replace by`), (`find`, `replace by`)): pairs of raw text, \
@@ -111,6 +117,12 @@ pub enum Part {
     Header {
         text: String,
     },
+    /// Replace project file `path` (`refs.bib`: the bibliography) by
+    /// `text`, or make it.
+    File {
+        path: String,
+        text: String,
+    },
     /// One edit in many places: what it does and its pairs (find, replace
     /// by), see [`crate::replace`].
     Replace {
@@ -120,10 +132,11 @@ pub enum Part {
 }
 
 /// An answer cut at its `#remark(block: N, at: "…")[…]`,
-/// `#change(block: N)[…]` and `#replace(about: "…", …)` calls. A call that
-/// cannot be read stays in the text.
+/// `#change(block: N)[…]`, `#replace(about: "…", …)` and
+/// `#file("path", ```…```)` calls. A call that cannot be read stays in the
+/// text.
 pub fn parts(answer: &str) -> Vec<Part> {
-    const CALLS: [&str; 3] = ["#remark(", "#change(", "#replace("];
+    const CALLS: [&str; 4] = ["#remark(", "#change(", "#replace(", "#file("];
     let mut out = vec![];
     let mut rest = answer;
     while let Some((i, name)) = CALLS.iter().filter_map(|c| Some((rest.find(c)?, *c))).min() {
@@ -131,6 +144,7 @@ pub fn parts(answer: &str) -> Vec<Part> {
         let call = match name {
             "#remark(" => remark_call(&rest[after..]),
             "#change(" => change_call(&rest[after..]),
+            "#file(" => file_call(&rest[after..]),
             _ => replace_call(&rest[after..]),
         };
         let Some((part, len)) = call else {
@@ -244,6 +258,33 @@ fn replace_call(s: &str) -> Option<(Part, usize)> {
             i += 1;
         }
     }
+}
+
+/// A `#file(` call, from just after the `(`: its path (a string) and the
+/// file's whole text (raw, ```…```, a language tag on the first line
+/// dropped). The part and the length read.
+fn file_call(s: &str) -> Option<(Part, usize)> {
+    let skip = |i: usize| i + s[i..].len() - s[i..].trim_start().len();
+    let mut i = skip(0);
+    let (path, len) = string(&s[i..])?;
+    i = skip(i + len);
+    i = skip(i + s[i..].starts_with(',').then_some(1)?);
+    if !s[i..].starts_with("```") {
+        return None;
+    }
+    let (raw, len) = raw(&s[i..])?;
+    i = skip(i + len);
+    i += s[i..].starts_with(')').then_some(1)?;
+    // ```bib newline …: the tag is the first line, one word.
+    let text = match raw.split_once('\n') {
+        Some((tag, rest)) if tag.chars().all(|c| c.is_ascii_alphanumeric()) => rest,
+        _ => &raw,
+    };
+    let mut text = text.to_string();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Some((Part::File { path, text }, i))
 }
 
 /// A string literal at the start of `s`: its text and length.
@@ -413,10 +454,30 @@ pub fn place(heading: Option<&str>, block_label: &str, block_source: &str) -> St
     format!("{section}in this {block_label}:\n{block_source}")
 }
 
-/// What goes to `claude` on stdin: the paper, the earlier messages and the
-/// question.
-pub fn prompt(paper: &str, earlier: &[Message], question: &Message) -> String {
-    let mut out = format!("<paper>\n{paper}\n</paper>\n\n");
+/// What Claude reads of the project: the paper and its other files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Project {
+    /// The paper's Typst, with block ids.
+    pub paper: String,
+    /// The text files (`refs.bib`: the bibliography): path and text.
+    pub files: Vec<(String, String)>,
+    /// The other files (pictures), by path.
+    pub others: Vec<String>,
+}
+
+/// What goes to `claude` on stdin: the paper, its files, the earlier
+/// messages and the question.
+pub fn prompt(project: &Project, earlier: &[Message], question: &Message) -> String {
+    let mut out = format!("<paper>\n{}\n</paper>\n\n", project.paper);
+    for (path, text) in &project.files {
+        out.push_str(&format!("<file path=\"{path}\">\n{text}</file>\n\n"));
+    }
+    if !project.others.is_empty() {
+        let others = project.others.join(", ");
+        out.push_str(&format!(
+            "Other files of the project (not text): {others}\n\n"
+        ));
+    }
     if !earlier.is_empty() {
         out.push_str("Our conversation so far:\n\n");
         for m in earlier {
@@ -549,8 +610,15 @@ mod tests {
             place: place(Some("Results"), "theorem", "#theorem[$a = b$]"),
             source: "$a = b$".into(),
         };
-        let first = prompt("= Paper", &[], &user("Why?", Some(quote.clone())));
+        let project = Project {
+            paper: "= Paper".into(),
+            files: vec![("refs.bib".into(), "@misc{a}\n".into())],
+            others: vec!["images/a.png".into()],
+        };
+        let first = prompt(&project, &[], &user("Why?", Some(quote.clone())));
         assert!(first.starts_with("<paper>\n= Paper\n</paper>"));
+        assert!(first.contains("<file path=\"refs.bib\">\n@misc{a}\n</file>"));
+        assert!(first.contains("(not text): images/a.png"));
         assert!(!first.contains("conversation so far"));
         assert!(first.contains("in section \"Results\", in this theorem:\n#theorem[$a = b$]"));
         assert!(first.contains("<selection>\n$a = b$\n</selection>"));
@@ -560,7 +628,7 @@ mod tests {
             quote: None,
         };
         let earlier = [user("Why?", Some(quote)), answer];
-        let second = prompt("= Paper", &earlier, &user("Sure?", None));
+        let second = prompt(&project, &earlier, &user("Sure?", None));
         let (before, after) = second.split_once("My new question").unwrap();
         assert!(before.contains("<message from=\"You\">\nBecause.\n</message>"));
         assert!(after.contains("<message from=\"Me\">\nSure?\n</message>"));
@@ -623,6 +691,25 @@ mod tests {
             ]
         );
         assert_eq!(parts("No remarks."), [Part::Text("No remarks.".into())]);
+    }
+
+    /// A file call is cut out with its path and whole text (a language tag
+    /// dropped); one without raw text stays text.
+    #[test]
+    fn answer_files() {
+        let answer = "New:\n#file(\"refs.bib\", ````bib\n@misc{a,\n  title = {A},\n}\n````)\nDone. \
+            #file(\"x.bib\")";
+        assert_eq!(
+            parts(answer),
+            [
+                Part::Text("New:\n".into()),
+                Part::File {
+                    path: "refs.bib".into(),
+                    text: "@misc{a,\n  title = {A},\n}\n".into(),
+                },
+                Part::Text("\nDone. #file(\"x.bib\")".into()),
+            ]
+        );
     }
 
     /// Change calls are cut out with their block and new Typst, block
