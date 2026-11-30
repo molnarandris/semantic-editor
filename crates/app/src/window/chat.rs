@@ -2,10 +2,11 @@
 //! (see [`crate::chat`]), an input box below. Ask Claude on a selection
 //! makes it what the next question is about: shown above the input box as
 //! a remark's quotation is (cut from the paper's render), kept with the
-//! question once asked; selecting elsewhere does not change it. The answer streams in as it is
-//! written; Stop ends it. If it fails before any answer, the question goes
-//! back into the input box. Answers are plain text while they stream in,
-//! then shown by a read-only editor like the paper's (its definitions in
+//! question once asked; selecting elsewhere does not change it. While the
+//! answer streams in, "Claude is writing…" stands in for it; Stop ends it
+//! (what came so far is shown). If it fails before any answer, the question
+//! goes back into the input box. Answers are
+//! shown by a read-only editor like the paper's (its definitions in
 //! force): `@label` shows the paper's number, and a click on it goes there
 //! in the paper. A remark Claude proposes (`#remark(block: N, at: "…")[…]`)
 //! shows as a card with Go There and Add; nothing is added without Add. A
@@ -1197,9 +1198,11 @@ impl ChatPane {
         view
     }
 
-    /// An empty answer at the end, filled as it streams in.
+    /// A note at the end while the answer streams in; the answer takes its
+    /// place when it is all there.
     fn answer_label(&self) -> gtk::Label {
-        let label = text_label("…");
+        let label = text_label("Claude is writing…");
+        label.add_css_class("dim-label");
         self.list.append(&label);
         self.scroll_to_end();
         label
@@ -1372,13 +1375,8 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let mut result: Option<Option<String>> = None;
     while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
         match chat::parse_line(&line) {
-            Event::Text(chunk) => {
-                text.push_str(&chunk);
-                answer.set_label(text.trim_start());
-                if let Some(pane) = pane.upgrade() {
-                    pane.scroll_to_end();
-                }
-            }
+            // Shown once it is all there, typeset.
+            Event::Text(chunk) => text.push_str(&chunk),
             Event::Done => result = Some(None),
             Event::Failed(e) => result = Some(Some(e)),
             Event::Other => {}
