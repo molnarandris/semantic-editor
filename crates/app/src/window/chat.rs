@@ -133,6 +133,8 @@ pub struct ChatPane {
     quote_picture: gtk::Picture,
     quote_label: gtk::Label,
     status: gtk::Label,
+    /// The account's usage limits, right of the status (`show_usage`).
+    usage: gtk::Label,
     /// The question being written, typeset like the paper (`set_input`).
     input: SemEditor,
     /// The paper's labels the input box was given.
@@ -269,18 +271,31 @@ impl ChatPane {
             .xalign(0.0)
             .wrap(true)
             .css_classes(["caption", "dim-label"])
+            .hexpand(true)
+            .build();
+        // The account's usage limits, known once a question is answered.
+        let usage = gtk::Label::builder()
+            .xalign(1.0)
+            .valign(gtk::Align::Start)
+            .visible(false)
+            .css_classes(["caption", "dim-label", "numeric"])
+            .build();
+        let bottom = gtk::Box::builder()
+            .spacing(12)
             .margin_start(12)
             .margin_end(12)
             .margin_top(4)
             .margin_bottom(8)
             .build();
+        bottom.append(&status);
+        bottom.append(&usage);
 
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 4);
         widget.append(&top);
         widget.append(&scroller);
         widget.append(&quote_box);
         widget.append(&row);
-        widget.append(&status);
+        widget.append(&bottom);
 
         let this = Rc::new(Self {
             widget,
@@ -294,6 +309,7 @@ impl ChatPane {
             quote_picture,
             quote_label,
             status,
+            usage,
             input,
             input_labels: RefCell::default(),
             send,
@@ -594,6 +610,25 @@ impl ChatPane {
             self.status.remove_css_class("dim-label");
             self.status.add_css_class("error");
         }
+    }
+
+    /// Show how much of the usage limits is used; when each resets in the
+    /// tooltip.
+    fn show_usage(&self, limits: &[chat::Limit]) {
+        let resets = limits
+            .iter()
+            .map(|l| {
+                let at = glib::DateTime::from_unix_local(l.resets_at)
+                    .and_then(|t| t.format("%a %H:%M"))
+                    .map(|t| t.to_string())
+                    .unwrap_or_default();
+                format!("{} limit resets {at}", l.name())
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.usage.set_label(&chat::usage_text(limits));
+        self.usage.set_tooltip_text(Some(&resets));
+        self.usage.set_visible(true);
     }
 
     fn set_running(&self, running: bool) {
@@ -1379,6 +1414,11 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
             Event::Text(chunk) => text.push_str(&chunk),
             Event::Done => result = Some(None),
             Event::Failed(e) => result = Some(Some(e)),
+            Event::Usage(limits) => {
+                if let Some(pane) = pane.upgrade() {
+                    pane.show_usage(&limits);
+                }
+            }
             Event::Other => {}
         }
     }

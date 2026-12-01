@@ -542,7 +542,7 @@ pub fn command(in_flatpak: bool) -> Vec<String> {
 }
 
 /// What one line of `claude`'s stream JSON says.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Event {
     /// More of the answer.
     Text(String),
@@ -550,8 +550,39 @@ pub enum Event {
     Done,
     /// It failed, with Claude Code's message ("Not logged in · …").
     Failed(String),
-    /// Anything else (start, status, rate limits).
+    /// How much of the account's usage limits is used.
+    Usage(Vec<Limit>),
+    /// Anything else (start, status).
     Other,
+}
+
+/// One usage limit of the account: a window ("five_hour", "seven_day"),
+/// the part of it used (0 to 1), and when it resets (Unix seconds).
+#[derive(Debug, PartialEq, Clone)]
+pub struct Limit {
+    pub window: String,
+    pub used: f64,
+    pub resets_at: i64,
+}
+
+impl Limit {
+    /// Its name as the chat shows it.
+    pub fn name(&self) -> String {
+        match self.window.as_str() {
+            "five_hour" => "5 h".into(),
+            "seven_day" => "week".into(),
+            w => w.replace('_', " "),
+        }
+    }
+}
+
+/// The limits as the chat shows them: "5 h 2% · week 32%".
+pub fn usage_text(limits: &[Limit]) -> String {
+    limits
+        .iter()
+        .map(|l| format!("{} {:.0}%", l.name(), l.used * 100.0))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub fn parse_line(line: &str) -> Event {
@@ -575,6 +606,26 @@ pub fn parse_line(line: &str) -> Event {
                 .to_string(),
         ),
         Some("result") => Event::Done,
+        Some("rate_limit_event") => {
+            let windows = v["rate_limit_info"]["unifiedWindows"].as_object();
+            let mut limits: Vec<Limit> = windows
+                .into_iter()
+                .flatten()
+                .filter_map(|(window, w)| {
+                    Some(Limit {
+                        window: window.clone(),
+                        used: w["utilization"].as_f64()?,
+                        resets_at: w["resetsAt"].as_i64().unwrap_or_default(),
+                    })
+                })
+                .collect();
+            // The shorter window first.
+            limits.sort_by_key(|l| l.resets_at);
+            match limits.is_empty() {
+                true => Event::Other,
+                false => Event::Usage(limits),
+            }
+        }
         _ => Event::Other,
     }
 }
@@ -589,6 +640,19 @@ mod tests {
             text: text.into(),
             quote,
         }
+    }
+
+    #[test]
+    fn usage_limits() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"seven_day":{"utilization":0.32,"resetsAt":1796371200,"status":"allowed"},"five_hour":{"utilization":0.02,"resetsAt":1796130600,"status":"allowed"}}}}"#;
+        let Event::Usage(limits) = parse_line(line) else {
+            panic!("no usage");
+        };
+        assert_eq!(limits[0].window, "five_hour");
+        assert_eq!(limits[0].resets_at, 1796130600);
+        assert_eq!(usage_text(&limits), "5 h 2% · week 32%");
+        let none = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#;
+        assert_eq!(parse_line(none), Event::Other);
     }
 
     #[test]
