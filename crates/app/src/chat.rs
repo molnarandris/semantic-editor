@@ -505,9 +505,15 @@ fn push_message(out: &mut String, m: &Message) {
     out.push_str("\n</message>\n\n");
 }
 
+/// The chat's Claude Code config folder, under the host's home. Sign in with
+/// `CLAUDE_CONFIG_DIR=~/.config/semantic-editor/claude claude`, then `/login`.
+pub const CONFIG_DIR: &str = ".config/semantic-editor/claude";
+
 /// The command line. In the Flatpak, `claude` runs on the host through
 /// `flatpak-spawn` (a login shell finds it in `~/.local/bin`), in `/tmp`
-/// so no project's `CLAUDE.md` is read.
+/// so no project's `CLAUDE.md` is read. It has its own config folder
+/// ([`CONFIG_DIR`]), so it can be signed in to another account than the
+/// user's Claude Code.
 pub fn command(in_flatpak: bool) -> Vec<String> {
     let claude = [
         "claude",
@@ -529,7 +535,8 @@ pub fn command(in_flatpak: bool) -> Vec<String> {
     if in_flatpak {
         argv.extend(["flatpak-spawn", "--host", "--directory=/tmp"].map(String::from));
     }
-    argv.extend(["bash", "-lc", "exec \"$0\" \"$@\""].map(String::from));
+    let script = format!("CLAUDE_CONFIG_DIR=\"$HOME/{CONFIG_DIR}\" exec \"$0\" \"$@\"");
+    argv.extend(["bash".into(), "-lc".into(), script]);
     argv.extend(claude.map(String::from));
     argv
 }
@@ -640,7 +647,8 @@ mod tests {
         let host = command(true);
         assert_eq!(host[..3], ["flatpak-spawn", "--host", "--directory=/tmp"]);
         let local = command(false);
-        assert_eq!(local[..3], ["bash", "-lc", "exec \"$0\" \"$@\""]);
+        assert_eq!(local[..2], ["bash", "-lc"]);
+        assert!(local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec"));
         assert_eq!(local[3], "claude");
         let tools = local.iter().position(|a| a == "--tools").unwrap();
         assert_eq!(local[tools + 1], "", "no tools");

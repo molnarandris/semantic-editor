@@ -177,7 +177,7 @@ structure as soon as it is unambiguous.
   and environments, offered while typing and shown with the paper's numbers, Ctrl+click goes there; kept
   as Typst), a click in the text edits it, no author, date or replies; an empty one
   goes when left; Move to Selection puts it on the paper's selection, where Add
-  Remark would put a new one, to correct a wrong range) and Chat with Claude (through the user's own Claude Code, `claude -p`;
+  Remark would put a new one, to correct a wrong range) and Chat with Claude (through the user's own Claude Code, `claude -p`, signed in separately: its config is in `~/.config/semantic-editor/claude`;
   answers typeset by Typst once complete ("Claude is writing…" until then), as large as the paper (they follow its zoom); the
   question is written in the same editor as the paper (Typst, math, `@label`
   completion), at the same size, Enter asks and Shift+Enter starts a new

@@ -191,6 +191,8 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Chat runs the user's Claude Code** (`claude -p`, stream JSON, no tools, no
   session persistence) through `flatpak-spawn --host`; `--bare` cannot use the
   subscription. Stateless: the paper and the conversation go on stdin each time.
+  It has its own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`), so it
+  can be signed in to another account than the user's Claude Code.
 - **No backslash commands in math**: names resolve when the word ends, as in Typst.
 - **One compile thread for all editors** (`imp/mod.rs`, `WORKER`): the paper, remark
   cards and old versions submit with their owner id (`Worker::submit_as`); results go
