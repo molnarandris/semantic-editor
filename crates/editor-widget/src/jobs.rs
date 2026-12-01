@@ -422,6 +422,19 @@ pub fn definitions(doc: &model::Document) -> String {
         .fold(doc.header.clone(), |all, c| all + c)
 }
 
+/// What a block that fails as a whole shows instead: its error message in
+/// the code font on light red, as wide as the page.
+pub fn error_box(message: &str) -> String {
+    let text = message
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n");
+    format!(
+        "#block(width: 100%, inset: 6pt, radius: 2pt, fill: rgb(\"#fbe0e0\"), \
+         text(font: \"DejaVu Sans Mono\", size: 0.9em, fill: rgb(\"#a51d2d\"), \"{text}\"))"
+    )
+}
+
 /// The source of node `id` that a compile error is blamed on, if it can
 /// show its source when it fails: a code piece (in text or a formula), or
 /// the name and arguments of a call (inline or a block). A failed one is
@@ -1160,6 +1173,20 @@ mod tests {
         let out = typst_bridge::compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}"));
         let text = frame_text(&out.pages()[0].frame);
         assert!(text.contains("Section\u{a0}2"), "{text:?}");
+    }
+
+    /// A block that fails as a whole shows its message, quotes, backslashes
+    /// and line breaks included, without the header (it may be what fails).
+    #[test]
+    fn error_box_shows_the_message() {
+        let message = "unknown variable: \"x\" \\ here\nhint: [define] it";
+        let around = typst_bridge::Around::default();
+        let (src, _) = typst_bridge::block_document(&around, &error_box(message), 300.0);
+        let mut world = typst_bridge::BridgeWorld::new();
+        let out = typst_bridge::compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}"));
+        let text = frame_text(&out.pages()[0].frame);
+        assert!(text.contains("unknown variable: \"x\" \\ here"), "{text:?}");
+        assert!(text.contains("hint: [define] it"), "{text:?}");
     }
 
     /// Missing labels, labels only on raw Typst, labels defined twice.

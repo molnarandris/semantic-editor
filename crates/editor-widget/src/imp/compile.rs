@@ -325,6 +325,30 @@ impl SemEditor {
         self.obj().emit_by_name::<()>("outline-rendered", &[&id.0]);
     }
 
+    /// The error box of a block that failed as a whole arrived.
+    fn on_broken_result(&self, result: CompileResult) {
+        let id = NodeId(result.block.0 & !BROKEN_BIT);
+        {
+            let mut views = self.views.borrow_mut();
+            let Some(view) = views.iter_mut().find(|v| v.id == id) else {
+                return;
+            };
+            let Ok(rendered) = result.outcome else {
+                return;
+            };
+            if view.broken != Some(result.generation) {
+                return; // Rendered since, or failed again.
+            }
+            view.texture = Some(texture(rendered.raster));
+            view.texture_ppp = rendered.pixel_per_pt;
+            view.layout = Some(rendered.layout);
+            view.stops = OnceCell::new();
+        }
+        let obj = self.obj();
+        obj.queue_resize();
+        obj.queue_draw();
+    }
+
     /// The outline entry of heading `id` (see `submit_outline_entry`) and
     /// its device pixels per logical pixel, once rendered.
     pub(crate) fn outline_entry(&self, id: NodeId) -> Option<(gdk::Texture, f64)> {
@@ -440,6 +464,10 @@ impl SemEditor {
             self.on_outline_result(result);
             return;
         }
+        if result.block.0 & BROKEN_BIT != 0 {
+            self.on_broken_result(result);
+            return;
+        }
         let heading = matches!(
             self.editor
                 .borrow()
@@ -467,6 +495,7 @@ impl SemEditor {
                     view.texture_ppp = rendered.pixel_per_pt;
                     view.layout = Some(rendered.layout);
                     view.error = None;
+                    view.broken = None;
                     // New label targets: references to them render again.
                     if latest && view.targets != rendered.targets {
                         view.targets = rendered.targets;
@@ -478,7 +507,28 @@ impl SemEditor {
                     if latest {
                         blamed = self.blame(view, &errors, &result.error_at);
                     }
-                    view.error = Some(errors.join("\n"));
+                    let message = errors.join("\n");
+                    // Nothing in it to show as source: the block as a whole
+                    // shows as its error.
+                    if latest && !blamed {
+                        let generation = self.generation.get() + 1;
+                        self.generation.set(generation);
+                        view.broken = Some(generation);
+                        view.texture = None;
+                        view.layout = None;
+                        self.submit(CompileJob {
+                            block: NodeId(view.id.0 | BROKEN_BIT),
+                            generation,
+                            around: Around::default(),
+                            snippet: jobs::error_box(&message),
+                            map: SpanMap::default(),
+                            width_pt: self.page_width_pt.get(),
+                            pixel_per_pt: self.pixel_per_pt.get(),
+                            persist: false,
+                            transient: false,
+                        });
+                    }
+                    view.error = Some(message);
                     None
                 }
             };

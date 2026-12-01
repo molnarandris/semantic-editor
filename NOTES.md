@@ -79,6 +79,15 @@ commit messages say what changed and why).
   span then its trace); the innermost node there is blamed if it is a code piece or
   call (`jobs::failing_source`) and the block is submitted again with it shown as
   source. A failed piece stays so while its source is unchanged.
+- Broken blocks (nothing newly blamed, the whole block fails): the view drops its
+  render and gets an error box, compiled as its own job (`BROKEN_BIT`, `jobs::error_box`)
+  with no header, since the header may be what fails. Its caret stops (`broken_stops`)
+  put every position of the block before the box and the last after it, so the model
+  needs no notion of it; ←/→, Enter and edits on it are handled in the widget
+  (`run_on_broken`). Its source dialog edits the readable serialization and applies it
+  with `parse_blocks` + `replace_blocks` (first block keeps the id), only when it
+  parses; the dialog does not reload its text from the model then (the round trip
+  writes it differently).
 - Preview, outline-entry and snippet (chat answer) jobs share the worker with
   reserved job ids (`PREVIEW_ID`, `OUTLINE_BIT`, `SNIPPET_BIT`) and are `transient`
   (not cached).

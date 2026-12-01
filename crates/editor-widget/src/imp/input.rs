@@ -66,6 +66,10 @@ impl SemEditor {
         im.connect_commit(move |_, text| {
             if let Some(obj) = weak.upgrade() {
                 let imp = obj.imp();
+                // An error box takes no text: its source is edited instead.
+                if imp.broken_caret_block().is_some() {
+                    return;
+                }
                 imp.editor.borrow_mut().insert_text(text);
                 imp.after_command(true);
             }
@@ -189,6 +193,17 @@ impl SemEditor {
                 } else if ctrl && let Some(url) = imp.link_at(x, y) {
                     // Ctrl+click on a web link: open it.
                     imp.open_link(&url);
+                } else if let Some(block) = imp.broken_at(x, y) {
+                    // An error box: like a picture, a click opens its source.
+                    let mut ed = imp.editor.borrow_mut();
+                    let start = ed.doc().block(block).map(|b| ed.doc().start_of(b));
+                    if let Some(start) = start {
+                        ed.set_caret(start);
+                    }
+                    drop(ed);
+                    imp.goal_x.set(None);
+                    imp.after_command(false);
+                    obj.emit_by_name::<()>("edit-source", &[&block.0]);
                 } else if let Some(env) = imp.heading_at(x, y)
                     && imp.editor.borrow_mut().edit_title(env)
                 {
@@ -292,6 +307,11 @@ impl SemEditor {
         if !matches!(cmd, Command::Up | Command::Down) {
             self.goal_x.set(None);
         }
+        if let Some(block) = self.broken_caret_block()
+            && self.run_on_broken(block, cmd)
+        {
+            return;
+        }
         // Commands report whether they changed anything, but the view syncs
         // by comparing sources anyway, so the results are not needed.
         let before = Moved::before(&self.editor.borrow());
@@ -385,10 +405,54 @@ impl SemEditor {
         }
     }
 
+    /// `cmd` with the caret beside `block`, an error box: like a picture,
+    /// ←/→ step over it, Enter opens its source, edits do nothing. False
+    /// for the commands that work as anywhere (line moves, undo, zoom…).
+    fn run_on_broken(&self, block: NodeId, cmd: Command) -> bool {
+        let to = {
+            let ed = self.editor.borrow();
+            let doc = ed.doc();
+            let Some(index) = doc.blocks.iter().position(|b| b.id == block) else {
+                return false;
+            };
+            let list = doc.positions(&doc.blocks[index]);
+            let at_end = list.last() == Some(ed.caret());
+            match cmd {
+                Command::Left if at_end => list.first().cloned(),
+                Command::Left => index
+                    .checked_sub(1)
+                    .and_then(|i| doc.positions(&doc.blocks[i]).pop()),
+                Command::Right if at_end => doc.blocks.get(index + 1).map(|b| doc.start_of(b)),
+                Command::Right => list.last().cloned(),
+                Command::Enter | Command::EditSource => {
+                    drop(ed);
+                    self.obj().emit_by_name::<()>("edit-source", &[&block.0]);
+                    return true;
+                }
+                Command::Backspace
+                | Command::Delete
+                | Command::LineBreak
+                | Command::Heading(_)
+                | Command::NextSlot
+                | Command::PrevSlot
+                | Command::Paste
+                | Command::Cut => return true,
+                _ => return false,
+            }
+        };
+        if let Some(to) = to {
+            self.editor.borrow_mut().set_caret(to);
+            self.after_move();
+        }
+        true
+    }
+
     /// Ask the app to open the caret's raw/diagram block, or the code atom
     /// next to it, for editing.
     fn request_source_edit(&self) {
-        let target = self.editor.borrow().source_target();
+        let target = self
+            .broken_caret_block()
+            .or_else(|| self.editor.borrow().source_target());
         if let Some(id) = target {
             self.obj().emit_by_name::<()>("edit-source", &[&id.0]);
         }

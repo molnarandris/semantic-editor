@@ -79,6 +79,13 @@ From the user's list of 2026-11-15, one group at a time:
     files (the bibliography as `refs.bib`) and proposes a whole file with
     `#file("path", ```` … ````)`, a card with Apply; pictures only named:
     done, awaiting the user's test.
+18. "When there is a compile error, only a small red dot is displayed. I want
+    to know what the actual error message is." Then: "If a full block fails,
+    render an 'Error block' … This is like a picture, clicking it opens the
+    code editing" (only blocks that fail as a whole; failed pieces as before).
+    Done: error box, caret before/after it, click/Enter opens its Typst, read
+    back into blocks; awaiting the user's test. Not seen on screen (Broadway
+    screenshots only work without a file opened); the box compiles in a test.
 
 Then the planned features:
 

@@ -79,8 +79,12 @@ struct BlockView {
     /// Device pixels per point the texture was rendered at.
     texture_ppp: f64,
     layout: Option<BlockLayout>,
-    /// Message of the last failed compile; the last good render stays.
+    /// Message of the last failed compile.
     error: Option<String>,
+    /// The whole block failed (no piece of it to blame): it shows as an
+    /// error box, the texture and layout are the box's. The generation of
+    /// the box's job.
+    broken: Option<u64>,
     /// Caret stops from the block and its layout; reset when either changes.
     stops: OnceCell<Rc<[Stop]>>,
     /// Space to the next block, pt: what Typst puts between the two (see
@@ -117,6 +121,7 @@ impl BlockView {
             texture_ppp: 1.0,
             layout: None,
             error: None,
+            broken: None,
             stops: OnceCell::new(),
             gap: BLOCK_SPACING_PT,
         }
@@ -138,6 +143,8 @@ const MAX_PREVIEW_PPP: f64 = 12.0;
 
 /// Job ids of outline entries: the heading's id with this bit set.
 const OUTLINE_BIT: u64 = 1 << 62;
+/// Job ids of error boxes (blocks that fail): the block's id with this bit.
+const BROKEN_BIT: u64 = 1 << 60;
 /// Outline entries: their page width in pt, and logical pixels per pt.
 const OUTLINE_WIDTH_PT: f64 = 180.0;
 const OUTLINE_PX_PER_PT: f64 = 1.25;
@@ -298,6 +305,29 @@ fn register(editor: &super::SemEditor) -> u64 {
     let owner = NEXT_OWNER.replace(NEXT_OWNER.get() + 1);
     EDITORS.with_borrow_mut(|e| e.insert(owner, editor.downgrade()));
     owner
+}
+
+/// Caret stops of a block that shows as an error box, like a picture's:
+/// its last position after the box, every other one before it.
+fn broken_stops(doc: &Document, block: &BlockNode, view: &BlockView) -> Vec<Stop> {
+    let width = view.layout.as_ref().map_or(0.0, |l| l.width);
+    let height = view.height_pt();
+    let list = doc.positions(block);
+    let last = list.len().saturating_sub(1);
+    list.into_iter()
+        .enumerate()
+        .map(|(i, cursor)| Stop {
+            cursor,
+            x: if i == last { width } else { 0.0 },
+            top: 0.0,
+            bottom: height,
+            line: height,
+            depth: 0,
+            edge: false,
+            label: false,
+            tab: false,
+        })
+        .collect()
 }
 
 impl SemEditor {
@@ -502,28 +532,24 @@ impl WidgetImpl for SemEditor {
         let mut y = top_margin - scroll;
         for view in self.views.borrow().iter() {
             let h = view.height_pt() * zoom;
-            if y + h >= 0.0 && y <= height {
-                if let Some(texture) = &view.texture {
-                    // The raster has a transparent pad around the content.
-                    // Draw it one texture pixel per device pixel, on the
-                    // pixel grid, as a plain texture node: a scaled-texture
-                    // node resamples (blurs) even at exactly 1:1.
-                    let pad = BLOCK_PAD_PT * zoom;
-                    let (px, py) = snap(x0 - pad, y - pad);
-                    let per_px = zoom / view.texture_ppp;
-                    let rect = graphene::Rect::new(
-                        px as f32,
-                        py as f32,
-                        (texture.width() as f64 * per_px) as f32,
-                        (texture.height() as f64 * per_px) as f32,
-                    );
-                    snapshot.append_texture(texture, &rect);
-                }
-                if view.error.is_some() {
-                    let marker =
-                        graphene::Rect::new((x0 - 14.0) as f32, (y + 5.0) as f32, 6.0, 6.0);
-                    snapshot.append_color(&gdk::RGBA::new(0.88, 0.11, 0.14, 1.0), &marker);
-                }
+            if y + h >= 0.0
+                && y <= height
+                && let Some(texture) = &view.texture
+            {
+                // The raster has a transparent pad around the content.
+                // Draw it one texture pixel per device pixel, on the
+                // pixel grid, as a plain texture node: a scaled-texture
+                // node resamples (blurs) even at exactly 1:1.
+                let pad = BLOCK_PAD_PT * zoom;
+                let (px, py) = snap(x0 - pad, y - pad);
+                let per_px = zoom / view.texture_ppp;
+                let rect = graphene::Rect::new(
+                    px as f32,
+                    py as f32,
+                    (texture.width() as f64 * per_px) as f32,
+                    (texture.height() as f64 * per_px) as f32,
+                );
+                snapshot.append_texture(texture, &rect);
             }
             y += h + view.gap * zoom;
         }
@@ -861,12 +887,38 @@ impl SemEditor {
         let ed = self.editor.borrow();
         let views = self.views.borrow();
         match (ed.doc().blocks.get(index), views.get(index)) {
+            (Some(block), Some(view)) if view.broken.is_some() => view
+                .stops
+                .get_or_init(|| broken_stops(ed.doc(), block, view).into())
+                .clone(),
             (Some(block), Some(view)) => view
                 .stops
                 .get_or_init(|| caret::stops(block, view.layout.as_ref()).into())
                 .clone(),
             _ => Rc::from([]),
         }
+    }
+
+    /// The caret's top-level block if it shows as an error box.
+    fn broken_caret_block(&self) -> Option<NodeId> {
+        let ed = self.editor.borrow();
+        let index = ed.doc().top_index(ed.caret().block)?;
+        let view = self.views.borrow();
+        let view = view.get(index)?;
+        view.broken.map(|_| view.id)
+    }
+
+    /// The block shown as an error box at widget point `(x, y)`, if any.
+    fn broken_at(&self, x: f64, y: f64) -> Option<NodeId> {
+        let cy = y + self.scroll();
+        let tops = self.block_tops();
+        let index = tops.iter().rposition(|&t| t <= cy)?;
+        let views = self.views.borrow();
+        let view = views.get(index)?;
+        let bottom = tops[index] + view.height_pt() * self.zoom.get();
+        let bx = x - self.page_x(self.obj().width() as f64);
+        let width = self.page_width_pt.get() * self.zoom.get();
+        (view.broken.is_some() && cy <= bottom && (0.0..=width).contains(&bx)).then_some(view.id)
     }
 
     /// Block index and stop of the caret.

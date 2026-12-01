@@ -97,8 +97,11 @@ at blocks; inner ids are regenerated on load.
 - The space between two blocks is Typst's: measured once per header from samples
   (paragraph, heading levels, formula, item, each environment used), so the
   header's `set block(…)` and heading rules apply.
-- A block that fails keeps its last good render and a red dot. A code piece or call
-  that fails shows its source on red instead, editable in place.
+- A code piece or call that fails shows its source on red instead, editable in place;
+  the rest of its block renders. A block that fails as a whole shows instead as an
+  error box: its error message in the code font on light red. Like a picture, the
+  caret is before or after it, and a click, Enter or Ctrl+Enter opens its Typst in
+  the source dialog; the edited Typst is read back into blocks.
 - The block being typed in breaks its lines greedily until the caret leaves it.
 
 ## Editing

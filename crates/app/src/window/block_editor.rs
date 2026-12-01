@@ -27,6 +27,9 @@ pub(super) struct BlockEditor {
     error: gtk::Label,
     /// The block being edited, or the header.
     target: PreviewTarget,
+    /// The target is a block that has no source of its own (one that
+    /// fails as a whole): its Typst is edited, read back into blocks.
+    typst: bool,
     /// Set while the buffer is filled from the model (not a user edit).
     loading: Cell<bool>,
     /// Pending debounced apply of the buffer to the model.
@@ -79,12 +82,27 @@ impl Window {
             self.open_title_editor(block);
             return;
         }
-        let Some(source) = self.source_of(target) else {
+        // A block without source of its own (one that fails as a whole):
+        // its Typst.
+        let typst = match target {
+            PreviewTarget::Block(block) => self.editor.block_source(block).is_none(),
+            PreviewTarget::Header => false,
+        };
+        let source = match target {
+            PreviewTarget::Block(block) if typst => self.editor.block_typst(block),
+            _ => self.source_of(target),
+        };
+        let Some(source) = source else {
             return;
         };
         // Typst highlighting: diagrams and code in a formula are code
         // alone, the header and raw blocks markup.
         let (title, subtitle, language) = match target {
+            _ if typst => (
+                "Typst",
+                "The block does not compile as it is",
+                Some("typst"),
+            ),
             PreviewTarget::Header => (
                 "Document Header",
                 "Set and show rules, imports, definitions",
@@ -117,7 +135,9 @@ impl Window {
                 }
             }
         };
-        let ed = Rc::new(build(title, subtitle, target, language));
+        let mut ed = build(title, subtitle, target, language);
+        ed.typst = typst;
+        let ed = Rc::new(ed);
         ed.set_text(&source);
         *self.block_editor.borrow_mut() = Some(ed.clone());
 
@@ -207,6 +227,9 @@ impl Window {
         };
         ed.cancel_debounce();
         match ed.target {
+            PreviewTarget::Block(block) if ed.typst => {
+                self.editor.set_block_typst(block, &ed.text());
+            }
             PreviewTarget::Block(block) => self.editor.set_block_source(block, &ed.text()),
             PreviewTarget::Header => self.editor.set_header(&ed.text()),
         }
@@ -218,6 +241,17 @@ impl Window {
         let Some(ed) = self.current_block_editor() else {
             return;
         };
+        // Typst read back into blocks is written differently: only close
+        // the dialog if the block is gone.
+        if let PreviewTarget::Block(block) = ed.target
+            && ed.typst
+        {
+            if self.editor.block_typst(block).is_none() {
+                self.forget_block_editor();
+                ed.dialog.close();
+            }
+            return;
+        }
         match self.source_of(ed.target) {
             None => {
                 self.forget_block_editor();
@@ -340,6 +374,7 @@ fn build(
         preview,
         error,
         target,
+        typst: false,
         loading: Cell::new(false),
         debounce: RefCell::new(None),
     }

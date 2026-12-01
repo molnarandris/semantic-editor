@@ -375,6 +375,25 @@ impl SemEditor {
             .map(Into::into)
     }
 
+    /// The Typst of top-level block `block` (readable style), for editing
+    /// a block that fails as a whole.
+    pub fn block_typst(&self, block: NodeId) -> Option<String> {
+        let ed = self.imp().editor.borrow();
+        let node = ed.doc().blocks.iter().find(|b| b.id == block)?;
+        Some(typst_bridge::serialize_block_styled(node, typst_bridge::Style::Readable).0)
+    }
+
+    /// Replace top-level block `block` by the blocks Typst `source` reads
+    /// as (the first keeps its id). False, and nothing changes, if the
+    /// source has syntax errors or no content.
+    pub fn set_block_typst(&self, block: NodeId, source: &str) -> bool {
+        if !typst_bridge::parses(source) || self.block_typst(block).as_deref() == Some(source) {
+            return false;
+        }
+        let blocks = typst_bridge::parse_blocks(source);
+        self.imp().replace_blocks(block, block, blocks)
+    }
+
     /// Replace the source of a raw/diagram block and re-render it.
     pub fn set_block_source(&self, block: NodeId, source: &str) {
         let imp = self.imp();
