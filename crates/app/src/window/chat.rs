@@ -1408,15 +1408,32 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let lines = gio::DataInputStream::new(&stdout);
     let mut text = String::new();
     let mut result: Option<Option<String>> = None;
+    let mut after_tool = false;
     while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
         match chat::parse_line(&line) {
             // Shown once it is all there, typeset.
-            Event::Text(chunk) => text.push_str(&chunk),
+            Event::Text(chunk) => {
+                if std::mem::take(&mut after_tool)
+                    && let Some(pane) = pane.upgrade()
+                {
+                    pane.status.set_label("Claude is writing…");
+                }
+                text.push_str(&chunk);
+            }
             Event::Done => result = Some(None),
             Event::Failed(e) => result = Some(Some(e)),
             Event::Usage(limits) => {
                 if let Some(pane) = pane.upgrade() {
                     pane.show_usage(&limits);
+                }
+            }
+            // What came was written before the tool call ("Let me look
+            // that up."): the answer comes after it.
+            Event::Tool(status) => {
+                text.clear();
+                after_tool = true;
+                if let Some(pane) = pane.upgrade() {
+                    pane.status.set_label(&status);
                 }
             }
             Event::Other => {}

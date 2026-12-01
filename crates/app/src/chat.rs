@@ -1,7 +1,8 @@
 //! Chat with Claude about the paper, through the user's logged-in Claude
 //! Code (`claude -p`, no API key). Every question runs the command once,
 //! with the paper's Typst, the conversation so far and the question on
-//! stdin; nothing is kept on Claude Code's side. Claude gets no tools.
+//! stdin; nothing is kept on Claude Code's side. Claude's only tools are
+//! web search and reading web pages.
 //! The conversation is not saved (the user wants it throw-away).
 
 use crate::replace::Pair;
@@ -93,7 +94,12 @@ environment with its body on lines of its own, #definition[ newline … \
 newline ], as the paper does. Propose a change \
 only when asked to or when it is clearly wanted; the author decides whether \
 to apply it. Never write <labels> or /* block */ comments of your own. You \
-cannot change the paper or any file yourself.";
+cannot change the paper or any file yourself. You can search the web and read \
+web pages: use them to look up a cited work (on arXiv, a journal's page) or \
+a BibTeX entry when the question needs it, and say in a few words what you \
+read; never guess what a paper you have not read says. Give your sources as \
+Typst links, #link(\"https://arxiv.org/abs/1706.03762\")[arXiv:1706.03762], \
+never as Markdown.";
 
 /// A part of an answer: Typst, or a remark or change Claude proposes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -522,8 +528,11 @@ pub fn command(in_flatpak: bool) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        // The web only: cited papers, BibTeX entries. Nothing on the disk.
         "--tools",
-        "",
+        "WebSearch,WebFetch",
+        "--allowedTools",
+        "WebSearch,WebFetch",
         "--strict-mcp-config",
         "--no-session-persistence",
         "--setting-sources",
@@ -552,6 +561,10 @@ pub enum Event {
     Failed(String),
     /// How much of the account's usage limits is used.
     Usage(Vec<Limit>),
+    /// Claude uses a tool (a web search, a page read), said for the status
+    /// line: "Searching the web for “…”…". The text so far was written
+    /// before it, not part of the answer.
+    Tool(String),
     /// Anything else (start, status).
     Other,
 }
@@ -585,6 +598,27 @@ pub fn usage_text(limits: &[Limit]) -> String {
         .join(" · ")
 }
 
+/// What the status line says while Claude uses tool `name` with `input`.
+fn tool_status(name: &str, input: &serde_json::Value) -> String {
+    match name {
+        "WebSearch" => match input["query"].as_str() {
+            Some(q) => format!("Searching the web for “{q}”…"),
+            None => "Searching the web…".into(),
+        },
+        "WebFetch" => {
+            let url = input["url"].as_str().unwrap_or_default();
+            let rest = url.split_once("://").map_or(url, |(_, r)| r);
+            let host = rest.split('/').next().unwrap_or_default();
+            let host = host.strip_prefix("www.").unwrap_or(host);
+            match host.is_empty() {
+                true => "Reading a web page…".into(),
+                false => format!("Reading {host}…"),
+            }
+        }
+        _ => format!("Using {name}…"),
+    }
+}
+
 pub fn parse_line(line: &str) -> Event {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
         return Event::Other;
@@ -606,6 +640,22 @@ pub fn parse_line(line: &str) -> Event {
                 .to_string(),
         ),
         Some("result") => Event::Done,
+        // A whole message of Claude's: one that calls a tool comes before
+        // the answer.
+        Some("assistant") => {
+            let content = v["message"]["content"].as_array();
+            let tool = content
+                .into_iter()
+                .flatten()
+                .find(|c| c["type"].as_str() == Some("tool_use"));
+            match tool {
+                Some(t) => Event::Tool(tool_status(
+                    t["name"].as_str().unwrap_or_default(),
+                    &t["input"],
+                )),
+                None => Event::Other,
+            }
+        }
         Some("rate_limit_event") => {
             let windows = v["rate_limit_info"]["unifiedWindows"].as_object();
             let mut limits: Vec<Limit> = windows
@@ -712,10 +762,36 @@ mod tests {
         assert_eq!(host[..3], ["flatpak-spawn", "--host", "--directory=/tmp"]);
         let local = command(false);
         assert_eq!(local[..2], ["bash", "-lc"]);
-        assert!(local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec"));
+        assert!(
+            local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec")
+        );
         assert_eq!(local[3], "claude");
         let tools = local.iter().position(|a| a == "--tools").unwrap();
-        assert_eq!(local[tools + 1], "", "no tools");
+        assert_eq!(local[tools + 1], "WebSearch,WebFetch", "the web only");
+        let allowed = local.iter().position(|a| a == "--allowedTools").unwrap();
+        assert_eq!(local[allowed + 1], "WebSearch,WebFetch");
+    }
+
+    /// A message calling a tool says what it does for the status line.
+    #[test]
+    fn tool_use_status() {
+        let line = |name: &str, input: &str| {
+            format!(
+                "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\
+                 \"text\":\"Let me look.\"}},{{\"type\":\"tool_use\",\"name\":\"{name}\",\
+                 \"input\":{input}}}]}}}}"
+            )
+        };
+        assert_eq!(
+            parse_line(&line("WebSearch", "{\"query\":\"MPO compression\"}")),
+            Event::Tool("Searching the web for “MPO compression”…".into())
+        );
+        assert_eq!(
+            parse_line(&line("WebFetch", "{\"url\":\"https://www.arxiv.org/abs/1234\"}")),
+            Event::Tool("Reading arxiv.org…".into())
+        );
+        let answer = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}}";
+        assert_eq!(parse_line(answer), Event::Other);
     }
 
     /// An answer's link to a place, as the chat shows it (imported), is a

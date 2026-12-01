@@ -197,8 +197,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   block's id; a change of format is made with `FORMAT_VERSION`, not with defaults.
 - **History in git inside the zip** (libgit2 bundled): one pack, packed refs; author
   is the account's real name with the placeholder email `none`.
-- **Chat runs the user's Claude Code** (`claude -p`, stream JSON, no tools, no
-  session persistence) through `flatpak-spawn --host`; `--bare` cannot use the
+- **Chat runs the user's Claude Code** (`claude -p`, stream JSON, no session
+  persistence; its only tools WebSearch and WebFetch, allowed up front since `-p`
+  cannot ask; a tool call's whole `assistant` message gives the status line, and
+  the text before it is dropped, so the answer is the reply after the last tool) through `flatpak-spawn --host`; `--bare` cannot use the
   subscription. Stateless: the paper and the conversation go on stdin each time.
   It has its own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`), so it
   can be signed in to another account than the user's Claude Code.

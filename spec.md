@@ -181,7 +181,7 @@ structure as soon as it is unambiguous.
   as Typst), a click in the text edits it, no author, date or replies; an empty one
   goes when left; Move to Selection puts it on the paper's selection, where Add
   Remark would put a new one, to correct a wrong range) and Chat with Claude (through the user's own Claude Code, `claude -p`, signed in separately: its config is in `~/.config/semantic-editor/claude`;
-  answers typeset by Typst once complete ("Claude is writing…" until then), the account's usage limits bottom right once a question is answered ("5 h 2% · week 32%", when they reset in its tooltip), as large as the paper (they follow its zoom); the
+  answers typeset by Typst once complete ("Claude is writing…" until then; it may search the web and read pages, e.g. a cited arXiv paper or a BibTeX entry, the status line saying so: "Reading arxiv.org…", its sources as links), the account's usage limits bottom right once a question is answered ("5 h 2% · week 32%", when they reset in its tooltip), as large as the paper (they follow its zoom); the
   question is written in the same editor as the paper (Typst, math, `@label`
   completion), at the same size, Enter asks and Shift+Enter starts a new
   paragraph, and is shown typeset once asked; a part of an answer or question that does not compile shows its error and its Typst under it; `@label` in an answer shows as a reference in the paper

@@ -86,6 +86,12 @@ From the user's list of 2026-11-15, one group at a time:
     Done: error box, caret before/after it, click/Enter opens its Typst, read
     back into blocks; awaiting the user's test. Not seen on screen (Broadway
     screenshots only work without a file opened); the box compiles in a test.
+19. The chat: "(1) slow, (2) does not seem to understand which edits break the
+    paper (3) that it can't look up things from external papers". Plan: (A)
+    web search and page reading: done, awaiting the user's test; (B) proposals
+    compiled before they are shown, failing ones sent back to Claude to fix;
+    (C) measure where the time goes, then decide. MCP (and HTTP vs D-Bus) left
+    open until the user has weighed it.
 
 Then the planned features:
 
