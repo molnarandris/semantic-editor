@@ -152,6 +152,12 @@ pub struct ChatPane {
     running: RefCell<Option<gio::Subprocess>>,
     /// Stop was pressed for the running answer.
     stopped: Cell<bool>,
+    /// The answer's changes are being compiled (`check_answer`).
+    checking: Cell<bool>,
+    /// How often this question's answer was sent back to be fixed, and the
+    /// last answer sent back (shown if no fixed one comes).
+    fixes: Cell<u32>,
+    unfixed: RefCell<Option<String>>,
     /// The paper's Typst, asked for on every question.
     paper: RefCell<Option<Paper>>,
     context: RefCell<Option<Context>>,
@@ -319,6 +325,9 @@ impl ChatPane {
             asked_paintable: RefCell::default(),
             running: RefCell::default(),
             stopped: Cell::new(false),
+            checking: Cell::new(false),
+            fixes: Cell::new(0),
+            unfixed: RefCell::new(None),
             paper: RefCell::default(),
             context: RefCell::default(),
             follow: Rc::default(),
@@ -331,7 +340,7 @@ impl ChatPane {
         let weak = Rc::downgrade(&this);
         this.send.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
-                match this.running.borrow().is_some() {
+                match this.running.borrow().is_some() || this.checking.get() {
                     true => this.stop(),
                     false => this.ask(),
                 }
@@ -419,8 +428,9 @@ impl ChatPane {
     /// Start a new conversation; a running answer is stopped.
     pub fn clear(&self) {
         self.stop();
-        // Its end then leaves this conversation alone.
+        // Its end (or its check's) then leaves this conversation alone.
         self.running.replace(None);
+        self.checking.set(false);
         self.set_running(false);
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
@@ -529,9 +539,11 @@ impl ChatPane {
 
     /// Ask the input box's question.
     fn ask(self: &Rc<Self>) {
-        if self.running.borrow().is_some() {
+        if self.running.borrow().is_some() || self.checking.get() {
             return;
         }
+        self.fixes.set(0);
+        self.unfixed.replace(None);
         let text = self.input_text().trim().to_string();
         if text.is_empty() {
             return;
@@ -562,6 +574,10 @@ impl ChatPane {
 
     /// End the answer being written; what came so far is kept.
     fn stop(&self) {
+        // While checking: the answer is shown as it is once checked.
+        if self.checking.get() {
+            self.stopped.set(true);
+        }
         if let Some(process) = self.running.borrow().as_ref() {
             self.stopped.set(true);
             // flatpak-spawn passes the signal on to `claude`.
@@ -572,7 +588,7 @@ impl ChatPane {
     /// The answer of `process` is over: `text` is what came, `error` why it
     /// ended early. Nothing if another conversation is shown since.
     fn finish(
-        &self,
+        self: &Rc<Self>,
         process: Option<&gio::Subprocess>,
         answer: &gtk::Label,
         text: String,
@@ -582,6 +598,21 @@ impl ChatPane {
             return;
         }
         self.running.replace(None);
+        // A fix that did not come (stopped, failed): the answer sent back.
+        let unfixed = self.unfixed.take();
+        let text = match unfixed {
+            Some(old) if text.trim().is_empty() || self.stopped.get() || error.is_some() => old,
+            _ => text,
+        };
+        // Changes that do not compile go back to Claude first.
+        if error.is_none() && !self.stopped.get() && self.fixes.get() < chat::MAX_FIXES {
+            let parts = chat::parts(&text);
+            let proposals = chat::proposals(&parts);
+            if !proposals.is_empty() {
+                self.check_answer(answer.clone(), text, &parts, proposals);
+                return;
+            }
+        }
         self.set_running(false);
         if text.trim().is_empty() {
             // No answer: the question goes back into the input box.
@@ -610,6 +641,81 @@ impl ChatPane {
             self.status.remove_css_class("dim-label");
             self.status.add_css_class("error");
         }
+    }
+
+    /// Compile the changes of `text` (an answer, its `parts`) off the main
+    /// thread; if some fail, send it back to Claude with the errors, else
+    /// show it.
+    fn check_answer(
+        self: &Rc<Self>,
+        answer: gtk::Label,
+        text: String,
+        parts: &[chat::Part],
+        proposals: Vec<(String, String)>,
+    ) {
+        self.checking.set(true);
+        self.set_running(true);
+        self.status.set_label("Checking the changes…");
+        let (paper_header, labels) = self.paper_context();
+        let header = self.proposed_header(parts).unwrap_or(paper_header);
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let failures = gio::spawn_blocking(move || {
+                proposals
+                    .into_iter()
+                    .filter_map(|(head, typst)| {
+                        let errors = editor_widget::check_typst(&typst, &header, &labels);
+                        (!errors.is_empty()).then_some((head, errors))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_default();
+            if let Some(pane) = weak.upgrade() {
+                pane.checked(answer, text, failures);
+            }
+        });
+    }
+
+    /// The changes of answer `text` were compiled: `failures` are those
+    /// that do not, with their errors.
+    fn checked(
+        self: &Rc<Self>,
+        answer: gtk::Label,
+        text: String,
+        failures: Vec<(String, Vec<String>)>,
+    ) {
+        if !self.checking.replace(false) {
+            return; // A new conversation since.
+        }
+        if failures.is_empty() || self.stopped.get() {
+            // Shown as it is (a stopped check: not checked again).
+            self.fixes.set(chat::MAX_FIXES);
+            self.finish(None, &answer, text, None);
+            return;
+        }
+        self.fixes.set(self.fixes.get() + 1);
+        let project = self
+            .paper
+            .borrow()
+            .as_ref()
+            .map(|f| f())
+            .unwrap_or_default();
+        let mut earlier = self.messages.borrow().clone();
+        earlier.push(Message {
+            author: Author::Claude,
+            text: text.clone(),
+            quote: None,
+        });
+        let request = Message {
+            author: Author::User,
+            text: chat::fix_request(&failures),
+            quote: None,
+        };
+        let prompt = chat::prompt(&project, &earlier, &request);
+        self.unfixed.replace(Some(text));
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move { run(weak, prompt, answer).await });
     }
 
     /// Show how much of the usage limits is used; when each resets in the
@@ -703,24 +809,27 @@ impl ChatPane {
 
     /// An answer: its Typst shown by a read-only editor, with each remark
     /// Claude proposes as a card in its place; Copy below.
+    /// The paper's full header with the header an answer proposes in it,
+    /// if it proposes one: in force in the rest of the answer, so what needs
+    /// it is shown (and checked) as it will be.
+    fn proposed_header(&self, parts: &[chat::Part]) -> Option<String> {
+        let new = parts.iter().find_map(|p| match p {
+            chat::Part::Header { text } => Some(text.clone()),
+            _ => None,
+        })?;
+        let hooks = self.change_hooks.borrow().clone()?;
+        let full = self.context.borrow().as_ref()?().0;
+        let old = (hooks.header)();
+        Some(match full.contains(&old) && !old.is_empty() {
+            true => full.replacen(&old, &new, 1),
+            false => format!("{new}\n{full}"),
+        })
+    }
+
     fn answer_view(&self, text: &str) -> gtk::Box {
         let view = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let parts = chat::parts(text);
-        // A header Claude proposes is in force in the rest of its answer,
-        // so what needs it is shown as it will be.
-        let proposed = parts.iter().find_map(|p| match p {
-            chat::Part::Header { text } => Some(text.clone()),
-            _ => None,
-        });
-        let header = proposed.and_then(|new| {
-            let hooks = self.change_hooks.borrow().clone()?;
-            let full = self.context.borrow().as_ref()?().0;
-            let old = (hooks.header)();
-            Some(match full.contains(&old) && !old.is_empty() {
-                true => full.replacen(&old, &new, 1),
-                false => format!("{new}\n{full}"),
-            })
-        });
+        let header = self.proposed_header(&parts);
         let header = header.as_deref();
         for part in parts {
             match part {
@@ -1391,6 +1500,10 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         pane.running.replace(Some(process.clone()));
         pane.stopped.set(false);
         pane.set_running(true);
+        if pane.fixes.get() > 0 {
+            pane.status
+                .set_label("Fixing the changes that do not compile…");
+        }
     }
     let (Some(stdin), Some(stdout), Some(stderr)) = (
         process.stdin_pipe(),

@@ -220,6 +220,12 @@ structure as soon as it is unambiguous.
     and says so. `#change(block: 17, to: 19)[…]` replaces consecutive blocks
     (one list, in order) as one change, e.g. wrapping them into a definition;
     remarks on the later ones move to the first.
+  - Before an answer with changes (blocks or header) is shown, they are compiled
+    as their cards render them ("Checking the changes…"); if some fail, Claude
+    gets their errors and gives the whole answer again ("Fixing the changes that
+    do not compile…"), at most twice, then the last answer is shown as it is
+    (errors under the cards). Only the answer shown stays in the conversation.
+    Stop shows the answer as it is.
   - The header is marked for Claude (`/* header */ … /* end of header */`); a
     change of it, `#change(header: true)[the whole new header]`, shows as a card
     with the lines it removes (struck out) and adds, and Apply (undoable). The

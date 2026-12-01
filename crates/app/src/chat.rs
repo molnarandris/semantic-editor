@@ -598,6 +598,48 @@ pub fn usage_text(limits: &[Limit]) -> String {
         .join(" · ")
 }
 
+/// How many times an answer whose changes do not compile is sent back to
+/// Claude to be fixed before it is shown as it is.
+pub const MAX_FIXES: u32 = 2;
+
+/// The changes of an answer to check, each as Claude wrote its head
+/// (`#change(block: 17)`) and the Typst to compile: a block change's
+/// blocks; a header change, a line of text under the new header.
+pub fn proposals(parts: &[Part]) -> Vec<(String, String)> {
+    parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Change {
+                block,
+                to: None,
+                text,
+            } => Some((format!("#change(block: {block})"), text.clone())),
+            Part::Change {
+                block,
+                to: Some(to),
+                text,
+            } => Some((format!("#change(block: {block}, to: {to})"), text.clone())),
+            Part::Header { .. } => Some(("#change(header: true)".into(), "Text.".into())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The question that sends an answer back: its changes that do not
+/// compile, with their errors.
+pub fn fix_request(failures: &[(String, Vec<String>)]) -> String {
+    let mut out =
+        String::from("Some changes in your answer do not compile with the paper's header:\n\n");
+    for (head, errors) in failures {
+        out.push_str(&format!("{head}: {}\n", errors.join("; ")));
+    }
+    out.push_str(
+        "\nGive your whole answer again, with these changes fixed, and nothing \
+         about this check.",
+    );
+    out
+}
+
 /// What the status line says while Claude uses tool `name` with `input`.
 fn tool_status(name: &str, input: &serde_json::Value) -> String {
     match name {
@@ -772,6 +814,35 @@ mod tests {
         assert_eq!(local[allowed + 1], "WebSearch,WebFetch");
     }
 
+    /// An answer's changes are checked under the heads Claude wrote, and
+    /// the failing ones go back with their errors.
+    #[test]
+    fn proposals_to_check() {
+        let parts = parts(
+            "Like this:\n#change(block: 3)[New $x$.]\n#change(block: 4, to: 6)[Two.]\n\
+             #change(header: true)[#let f = 1]\n#remark(block: 2)[Hm.]",
+        );
+        let found = proposals(&parts);
+        let heads: Vec<&str> = found.iter().map(|(h, _)| h.as_str()).collect();
+        assert_eq!(
+            heads,
+            [
+                "#change(block: 3)",
+                "#change(block: 4, to: 6)",
+                "#change(header: true)"
+            ]
+        );
+        assert_eq!(found[0].1, "New $x$.");
+        let request = fix_request(&[(
+            "#change(block: 3)".into(),
+            vec!["unknown variable: f".into()],
+        )]);
+        assert!(
+            request.contains("#change(block: 3): unknown variable: f"),
+            "{request}"
+        );
+    }
+
     /// A message calling a tool says what it does for the status line.
     #[test]
     fn tool_use_status() {
@@ -787,7 +858,10 @@ mod tests {
             Event::Tool("Searching the web for “MPO compression”…".into())
         );
         assert_eq!(
-            parse_line(&line("WebFetch", "{\"url\":\"https://www.arxiv.org/abs/1234\"}")),
+            parse_line(&line(
+                "WebFetch",
+                "{\"url\":\"https://www.arxiv.org/abs/1234\"}"
+            )),
             Event::Tool("Reading arxiv.org…".into())
         );
         let answer = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}}";

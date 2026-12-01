@@ -200,7 +200,16 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Chat runs the user's Claude Code** (`claude -p`, stream JSON, no session
   persistence; its only tools WebSearch and WebFetch, allowed up front since `-p`
   cannot ask; a tool call's whole `assistant` message gives the status line, and
-  the text before it is dropped, so the answer is the reply after the last tool) through `flatpak-spawn --host`; `--bare` cannot use the
+  the text before it is dropped, so the answer is the reply after the last tool)
+- **Claude's changes are compiled before they are shown** (`check_answer`):
+  `editor_widget::check_typst` builds the jobs a card's editor would
+  (`jobs::check_jobs`: every block, counter-sensitive ones from the initial
+  counters instead of waiting for the block before, the paper's labels as
+  outside labels so `@refs` are not errors) and compiles them with a fresh
+  `BridgeWorld` in `gio::spawn_blocking`. Waiting for the cards' own renders was
+  the other way, but the editor has no "all rendered" state. A failing answer
+  goes back as a hidden question (`chat::fix_request`) with it as Claude's turn;
+  `unfixed` keeps it in case the fix never comes. through `flatpak-spawn --host`; `--bare` cannot use the
   subscription. Stateless: the paper and the conversation go on stdin each time.
   It has its own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`), so it
   can be signed in to another account than the user's Claude Code.

@@ -638,14 +638,40 @@ pub fn stale_blocks_editing(
     editing: Option<NodeId>,
     sources: Sources,
 ) -> Vec<Job> {
+    block_jobs(
+        blocks, header, files, show_code, submitted, editing, sources, false,
+    )
+}
+
+/// A job for every block, to see whether they compile (Claude's proposals):
+/// a counter-sensitive block does not wait for the end state of the one
+/// before, it starts from the initial counters (its numbers may be off,
+/// not its errors).
+pub fn check_jobs(blocks: &[BlockNode], header: &str, sources: Sources) -> Vec<Job> {
+    let files = model::Files::default();
+    block_jobs(blocks, header, &files, false, &[], None, sources, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn block_jobs(
+    blocks: &[BlockNode],
+    header: &str,
+    files: &model::Files,
+    show_code: bool,
+    submitted: &[Submitted],
+    editing: Option<NodeId>,
+    sources: Sources,
+    every: bool,
+) -> Vec<Job> {
     let code: Vec<Option<&str>> = blocks.iter().map(code_of).collect();
     let all_code: String = code
         .iter()
         .flatten()
         .fold(header.to_string(), |all, c| all + c);
+    let initial = initial_state(&tracked_counters(&all_code));
     // Counters at the current position; `None` while a block before is
     // still being compiled.
-    let mut chain = Some(initial_state(&tracked_counters(&all_code)));
+    let mut chain = Some(initial.clone());
     // Header and code blocks so far.
     let mut context: Arc<str> = header.into();
     let mut jobs = vec![];
@@ -681,7 +707,7 @@ pub fn stale_blocks_editing(
             context = format!("{context}\n{source}\n").into();
         }
         let start = if sensitive {
-            let Some(start) = chain.take() else {
+            let Some(start) = chain.take().or_else(|| every.then(|| initial.clone())) else {
                 continue;
             };
             (around.prefix, around.suffix) = chain_code(&start);
@@ -1173,6 +1199,29 @@ mod tests {
         let out = typst_bridge::compile(&mut world, &src).unwrap_or_else(|e| panic!("{e:?}"));
         let text = frame_text(&out.pages()[0].frame);
         assert!(text.contains("Section\u{a0}2"), "{text:?}");
+    }
+
+    /// Claude's proposals are checked as their cards render them: every
+    /// block (numbered ones too), with the header's definitions, missing
+    /// references only red, not errors.
+    #[test]
+    fn proposals_are_checked() {
+        let check = |text: &str, header: &str| crate::check_typst(text, header, &[]);
+        assert_eq!(check("A $x^2$ paragraph.", ""), Vec::<String>::new());
+        let errors = check("Fine.\n\n#foo()", "");
+        assert!(errors.iter().any(|e| e.contains("foo")), "{errors:?}");
+        assert_eq!(check("#foo()", "#let foo() = [F]"), Vec::<String>::new());
+        assert_eq!(check("See @nowhere.", ""), Vec::<String>::new());
+        let numbered = "= One\n\n$ a $ <eq:a>\n\n= Two\n\n$ b $ <eq:b>\n\nBy @eq:a.";
+        assert_eq!(
+            check(numbered, "#set math.equation(numbering: \"(1)\")"),
+            Vec::<String>::new()
+        );
+        let errors = check("= One\n\n= Two\n\n#bar", "");
+        assert!(
+            errors.iter().any(|e| e.contains("bar")),
+            "after numbered blocks: {errors:?}"
+        );
     }
 
     /// A block that fails as a whole shows its message, quotes, backslashes

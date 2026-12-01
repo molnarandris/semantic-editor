@@ -10,6 +10,31 @@ mod jobs;
 pub use imp::DEFAULT_ZOOM;
 pub use jobs::Outside;
 
+/// The compile errors of Typst `text` (blocks, as Claude proposes them)
+/// with `header` in force and references to the paper's labels `outside`
+/// working, as an answer card renders it; empty if it compiles. Slow (it
+/// compiles every block): run it off the main thread.
+pub fn check_typst(text: &str, header: &str, outside: &[Outside]) -> Vec<String> {
+    let doc = typst_bridge::import_typ(text);
+    let sources = jobs::Sources {
+        outside,
+        ..jobs::Sources::default()
+    };
+    let mut world = typst_bridge::BridgeWorld::new();
+    let mut errors = vec![];
+    for job in jobs::check_jobs(&doc.blocks, header, sources) {
+        let (src, _) = typst_bridge::block_document(&job.around, &job.snippet, CHECK_WIDTH_PT);
+        if let Err(e) = typst_bridge::compile(&mut world, &src) {
+            errors.extend(e);
+        }
+    }
+    errors.dedup();
+    errors
+}
+
+/// Width the blocks of [`check_typst`] are laid out at.
+const CHECK_WIDTH_PT: f64 = 400.0;
+
 /// What the source editor's preview shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreviewTarget {
