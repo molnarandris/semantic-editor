@@ -660,6 +660,8 @@ impl ChatPane {
         let header = self.proposed_header(parts).unwrap_or(paper_header);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
+            let started = std::time::Instant::now();
+            let changes = proposals.len();
             let failures = gio::spawn_blocking(move || {
                 proposals
                     .into_iter()
@@ -671,6 +673,19 @@ impl ChatPane {
             })
             .await
             .unwrap_or_default();
+            let check_ms = started.elapsed().as_millis() as u64;
+            eprintln!(
+                "chat: checking {changes} changes took {check_ms} ms, {} failed",
+                failures.len()
+            );
+            append_log(
+                &serde_json::json!({
+                    "check_ms": check_ms,
+                    "changes": changes,
+                    "failed": failures.len(),
+                })
+                .to_string(),
+            );
             if let Some(pane) = weak.upgrade() {
                 pane.checked(answer, text, failures);
             }
@@ -1479,6 +1494,27 @@ fn text_label(text: &str) -> gtk::Label {
 }
 
 /// Run `claude` with `prompt` and stream its answer into `answer`.
+/// Write `timing` to stderr and to the timings log in the cache folder
+/// (`~/.var/app/<app id>/cache/semantic-editor/chat-timings.jsonl` in the
+/// Flatpak): what to measure the chat's speed by.
+fn log_timing(timing: &chat::Timing) {
+    eprintln!("chat: {}", timing.summary().replace('\n', "; "));
+    append_log(&timing.log_line());
+}
+
+fn append_log(line: &str) {
+    use std::io::Write;
+    let dir = glib::user_cache_dir().join("semantic-editor");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("chat-timings.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let in_flatpak = std::path::Path::new("/.flatpak-info").exists();
     let argv = chat::command(in_flatpak);
@@ -1486,6 +1522,13 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let flags = gio::SubprocessFlags::STDIN_PIPE
         | gio::SubprocessFlags::STDOUT_PIPE
         | gio::SubprocessFlags::STDERR_PIPE;
+    let started = std::time::Instant::now();
+    let ms = move || started.elapsed().as_millis() as u64;
+    let mut timing = chat::Timing {
+        prompt_bytes: prompt.len(),
+        fix: pane.upgrade().map_or(0, |p| p.fixes.get()),
+        ..chat::Timing::default()
+    };
     let process = match gio::Subprocess::newv(&argv, flags) {
         Ok(p) => p,
         Err(e) => {
@@ -1523,6 +1566,9 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let mut result: Option<Option<String>> = None;
     let mut after_tool = false;
     while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
+        if timing.first_event_ms == 0 {
+            timing.first_event_ms = ms();
+        }
         match chat::parse_line(&line) {
             // Shown once it is all there, typeset.
             Event::Text(chunk) => {
@@ -1531,9 +1577,17 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
                 {
                     pane.status.set_label("Claude is writing…");
                 }
+                if text.is_empty() {
+                    timing.first_text_ms = ms();
+                }
                 text.push_str(&chunk);
             }
-            Event::Done => result = Some(None),
+            Event::Done(stats) => {
+                timing.done_ms = ms();
+                timing.stats = stats;
+                result = Some(None);
+            }
+            Event::Model(model) => timing.model = model,
             Event::Failed(e) => result = Some(Some(e)),
             Event::Usage(limits) => {
                 if let Some(pane) = pane.upgrade() {
@@ -1558,6 +1612,12 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         .map(|b| String::from_utf8_lossy(&b).trim().to_string())
         .unwrap_or_default();
     let _ = process.wait_future().await;
+    if result == Some(None) {
+        log_timing(&timing);
+        if let Some(pane) = pane.upgrade() {
+            pane.status.set_tooltip_text(Some(&timing.summary()));
+        }
+    }
     let stopped = pane.upgrade().is_some_and(|p| p.stopped.get());
     let error = match result {
         Some(e) => e.map(|e| format!("Claude Code: {e}")),

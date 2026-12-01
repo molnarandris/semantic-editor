@@ -555,8 +555,10 @@ pub fn command(in_flatpak: bool) -> Vec<String> {
 pub enum Event {
     /// More of the answer.
     Text(String),
-    /// The answer is complete.
-    Done,
+    /// The answer is complete, and what it took.
+    Done(Stats),
+    /// The model answering (from Claude Code's start).
+    Model(String),
     /// It failed, with Claude Code's message ("Not logged in · …").
     Failed(String),
     /// How much of the account's usage limits is used.
@@ -567,6 +569,108 @@ pub enum Event {
     Tool(String),
     /// Anything else (start, status).
     Other,
+}
+
+/// What an answer took, from Claude Code's result: its time in ms (all,
+/// and waiting for the API) and tokens (new input, input read from and
+/// written to the cache, output and the thinking in it).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stats {
+    pub duration_ms: u64,
+    pub api_ms: u64,
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub output: u64,
+    pub thinking: u64,
+}
+
+impl Stats {
+    fn of(result: &serde_json::Value) -> Self {
+        let n = |v: &serde_json::Value| v.as_u64().unwrap_or_default();
+        let usage = &result["usage"];
+        Self {
+            duration_ms: n(&result["duration_ms"]),
+            api_ms: n(&result["duration_api_ms"]),
+            input: n(&usage["input_tokens"]),
+            cache_read: n(&usage["cache_read_input_tokens"]),
+            cache_write: n(&usage["cache_creation_input_tokens"]),
+            output: n(&usage["output_tokens"]),
+            thinking: n(&usage["output_tokens_details"]["thinking_tokens"]),
+        }
+    }
+}
+
+/// Where the time of one run of `claude` went, measured by the app (ms
+/// since it was started) and reported by Claude Code (`stats`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Timing {
+    pub model: String,
+    /// Size of what went on stdin.
+    pub prompt_bytes: usize,
+    /// The first line Claude Code wrote, the first text of the answer
+    /// (after the last tool), the end.
+    pub first_event_ms: u64,
+    pub first_text_ms: u64,
+    pub done_ms: u64,
+    /// A run sending an answer back to be fixed (the how-manieth).
+    pub fix: u32,
+    pub stats: Stats,
+}
+
+impl Timing {
+    /// For the status line's tooltip.
+    pub fn summary(&self) -> String {
+        let s = |ms: u64| format!("{:.1} s", ms as f64 / 1000.0);
+        let k = |n: u64| match n {
+            0..1000 => n.to_string(),
+            _ => format!("{:.1}k", n as f64 / 1000.0),
+        };
+        let st = &self.stats;
+        let tokens_in = st.input + st.cache_read + st.cache_write;
+        let fix = match self.fix {
+            0 => String::new(),
+            n => format!(" (fix {n})"),
+        };
+        format!(
+            "{}{fix}: prompt {} kB, {} tokens in ({} from the cache)\n\
+             Claude Code started its answer after {}, first text after {}, done after {}\n\
+             Claude Code's own time {} (waiting for the model {})\n\
+             {} tokens out, {} of them thinking",
+            self.model,
+            self.prompt_bytes / 1000,
+            k(tokens_in),
+            k(st.cache_read),
+            s(self.first_event_ms),
+            s(self.first_text_ms),
+            s(self.done_ms),
+            s(st.duration_ms),
+            s(st.api_ms),
+            k(st.output),
+            k(st.thinking),
+        )
+    }
+
+    /// One line of the timings log (JSON).
+    pub fn log_line(&self) -> String {
+        let st = &self.stats;
+        serde_json::json!({
+            "model": self.model,
+            "fix": self.fix,
+            "prompt_bytes": self.prompt_bytes,
+            "first_event_ms": self.first_event_ms,
+            "first_text_ms": self.first_text_ms,
+            "done_ms": self.done_ms,
+            "claude_ms": st.duration_ms,
+            "api_ms": st.api_ms,
+            "input": st.input,
+            "cache_read": st.cache_read,
+            "cache_write": st.cache_write,
+            "output": st.output,
+            "thinking": st.thinking,
+        })
+        .to_string()
+    }
 }
 
 /// One usage limit of the account: a window ("five_hour", "seven_day"),
@@ -681,7 +785,11 @@ pub fn parse_line(line: &str) -> Event {
                 .unwrap_or("Claude Code failed")
                 .to_string(),
         ),
-        Some("result") => Event::Done,
+        Some("result") => Event::Done(Stats::of(&v)),
+        Some("system") if v["subtype"].as_str() == Some("init") => match v["model"].as_str() {
+            Some(model) => Event::Model(model.to_string()),
+            None => Event::Other,
+        },
         // A whole message of Claude's: one that calls a tool comes before
         // the answer.
         Some("assistant") => {
@@ -754,7 +862,26 @@ mod tests {
         let start = r#"{"type":"stream_event","event":{"type":"message_start"}}"#;
         assert_eq!(parse_line(start), Event::Other);
         let done = r#"{"type":"result","subtype":"success","is_error":false,"result":"x^2"}"#;
-        assert_eq!(parse_line(done), Event::Done);
+        assert_eq!(parse_line(done), Event::Done(Stats::default()));
+        let done = r#"{"type":"result","is_error":false,"duration_ms":6742,"duration_api_ms":6559,
+            "usage":{"input_tokens":4,"cache_creation_input_tokens":2878,"cache_read_input_tokens":2010,
+            "output_tokens":162,"output_tokens_details":{"thinking_tokens":20}}}"#;
+        let Event::Done(stats) = parse_line(done) else {
+            panic!("not done");
+        };
+        assert_eq!((stats.duration_ms, stats.api_ms), (6742, 6559));
+        assert_eq!(
+            (
+                stats.input,
+                stats.cache_read,
+                stats.cache_write,
+                stats.output,
+                stats.thinking
+            ),
+            (4, 2010, 2878, 162, 20)
+        );
+        let init = r#"{"type":"system","subtype":"init","model":"claude-opus-5-5"}"#;
+        assert_eq!(parse_line(init), Event::Model("claude-opus-5-5".into()));
         let failed = r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#;
         assert_eq!(
             parse_line(failed),
@@ -841,6 +968,44 @@ mod tests {
             request.contains("#change(block: 3): unknown variable: f"),
             "{request}"
         );
+    }
+
+    /// A run's timings, as the status line's tooltip shows them.
+    #[test]
+    fn timing_summary() {
+        let timing = Timing {
+            model: "claude-opus-5-5".into(),
+            prompt_bytes: 182_400,
+            first_event_ms: 900,
+            first_text_ms: 12_300,
+            done_ms: 25_100,
+            fix: 1,
+            stats: Stats {
+                duration_ms: 24_500,
+                api_ms: 23_900,
+                input: 10,
+                cache_read: 40_000,
+                cache_write: 5_000,
+                output: 1_200,
+                thinking: 800,
+            },
+        };
+        let summary = timing.summary();
+        assert!(
+            summary.starts_with(
+                "claude-opus-5-5 (fix 1): prompt 182 kB, 45.0k tokens in (40.0k from the cache)"
+            ),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("first text after 12.3 s, done after 25.1 s"),
+            "{summary}"
+        );
+        assert!(
+            summary.ends_with("1.2k tokens out, 800 of them thinking"),
+            "{summary}"
+        );
+        assert!(timing.log_line().contains("\"api_ms\":23900"));
     }
 
     /// A message calling a tool says what it does for the status line.

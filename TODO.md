@@ -90,8 +90,10 @@ From the user's list of 2026-11-15, one group at a time:
     paper (3) that it can't look up things from external papers". Plan: (A)
     web search and page reading: done, awaiting the user's test; (B) proposals
     compiled before they are shown, failing ones sent back to Claude to fix:
-    done, awaiting the user's test; (C) measure where the time goes, then decide. MCP (and HTTP vs D-Bus) left
-    open until the user has weighed it.
+    done, awaiting the user's test; (C) measure where the time goes, then decide:
+    timings logged (tooltip and `chat-timings.jsonl`), waiting for the user's
+    questions to read them; Claude Code's own start is only 1–2 s. MCP (and
+    HTTP vs D-Bus) left open until the user has weighed it.
 
 Then the planned features:
 

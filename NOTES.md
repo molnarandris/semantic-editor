@@ -209,7 +209,13 @@ Learned the hard way (blurry text that Typesetter did not have):
   `BridgeWorld` in `gio::spawn_blocking`. Waiting for the cards' own renders was
   the other way, but the editor has no "all rendered" state. A failing answer
   goes back as a hidden question (`chat::fix_request`) with it as Claude's turn;
-  `unfixed` keeps it in case the fix never comes. through `flatpak-spawn --host`; `--bare` cannot use the
+  `unfixed` keeps it in case the fix never comes.
+- **Chat timings** (`chat::Timing`): the app's clock (first line, first text after
+  the last tool, end) plus Claude Code's result event (`duration_ms`,
+  `duration_api_ms`, usage with cache reads/writes and thinking tokens) and the
+  init event's model; one JSON line per run, and per check (`check_ms`), in
+  `~/.var/app/<app id>/cache/semantic-editor/chat-timings.jsonl`. Measured
+  2026-12-01: Claude Code's own start and a trivial answer take 1–2 s in all. through `flatpak-spawn --host`; `--bare` cannot use the
   subscription. Stateless: the paper and the conversation go on stdin each time.
   It has its own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`), so it
   can be signed in to another account than the user's Claude Code.

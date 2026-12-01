@@ -226,6 +226,9 @@ structure as soon as it is unambiguous.
     do not compile…"), at most twice, then the last answer is shown as it is
     (errors under the cards). Only the answer shown stays in the conversation.
     Stop shows the answer as it is.
+  - Where an answer's time went (model, prompt size and tokens, cache, time to
+    the first text and to the end) is in the status line's tooltip, and logged
+    for measuring (`chat-timings.jsonl` in the app's cache folder).
   - The header is marked for Claude (`/* header */ … /* end of header */`); a
     change of it, `#change(header: true)[the whole new header]`, shows as a card
     with the lines it removes (struck out) and adds, and Apply (undoable). The
