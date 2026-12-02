@@ -655,7 +655,7 @@ impl ChatPane {
     ) {
         self.checking.set(true);
         self.set_running(true);
-        self.status.set_label("Checking the changes…");
+        self.status.set_label("Checking the answer…");
         let (paper_header, labels) = self.paper_context();
         let header = self.proposed_header(parts).unwrap_or(paper_header);
         let weak = Rc::downgrade(self);
@@ -675,7 +675,7 @@ impl ChatPane {
             .unwrap_or_default();
             let check_ms = started.elapsed().as_millis() as u64;
             eprintln!(
-                "chat: checking {changes} changes took {check_ms} ms, {} failed",
+                "chat: checking {changes} parts took {check_ms} ms, {} failed",
                 failures.len()
             );
             append_log(
@@ -1545,7 +1545,7 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         pane.set_running(true);
         if pane.fixes.get() > 0 {
             pane.status
-                .set_label("Fixing the changes that do not compile…");
+                .set_label("Fixing what does not compile…");
         }
     }
     let (Some(stdin), Some(stdout), Some(stderr)) = (

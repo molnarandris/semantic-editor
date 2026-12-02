@@ -706,13 +706,19 @@ pub fn usage_text(limits: &[Limit]) -> String {
 /// Claude to be fixed before it is shown as it is.
 pub const MAX_FIXES: u32 = 2;
 
-/// The changes of an answer to check, each as Claude wrote its head
-/// (`#change(block: 17)`) and the Typst to compile: a block change's
-/// blocks; a header change, a line of text under the new header.
+/// The parts of an answer to check, each named as Claude wrote it
+/// (`#change(block: 17)`, the text by its first words) with the Typst to
+/// compile: the text and remarks as shown; a block change's blocks; a
+/// header change, a line of text under the new header.
 pub fn proposals(parts: &[Part]) -> Vec<(String, String)> {
     parts
         .iter()
         .filter_map(|p| match p {
+            Part::Text(text) if text.trim().is_empty() => None,
+            Part::Text(text) => Some((format!("your text {}", opening(text)), text.clone())),
+            Part::Remark { block, text, .. } => {
+                Some((format!("#remark(block: {block})"), text.clone()))
+            }
             Part::Change {
                 block,
                 to: None,
@@ -729,16 +735,23 @@ pub fn proposals(parts: &[Part]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The question that sends an answer back: its changes that do not
-/// compile, with their errors.
+/// The first words of `text`, quoted, so Claude can tell which text failed.
+fn opening(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().take(8).collect();
+    let more = text.split_whitespace().count() > words.len();
+    format!("“{}{}”", words.join(" "), if more { " …" } else { "" })
+}
+
+/// The question that sends an answer back: its parts that do not compile,
+/// with their errors.
 pub fn fix_request(failures: &[(String, Vec<String>)]) -> String {
     let mut out =
-        String::from("Some changes in your answer do not compile with the paper's header:\n\n");
+        String::from("Some parts of your answer do not compile with the paper's header:\n\n");
     for (head, errors) in failures {
         out.push_str(&format!("{head}: {}\n", errors.join("; ")));
     }
     out.push_str(
-        "\nGive your whole answer again, with these changes fixed, and nothing \
+        "\nGive your whole answer again, with these fixed, and nothing \
          about this check.",
     );
     out
@@ -941,8 +954,8 @@ mod tests {
         assert_eq!(local[allowed + 1], "WebSearch,WebFetch");
     }
 
-    /// An answer's changes are checked under the heads Claude wrote, and
-    /// the failing ones go back with their errors.
+    /// An answer's text, remarks and changes are checked, named as Claude
+    /// wrote them, and the failing ones go back with their errors.
     #[test]
     fn proposals_to_check() {
         let parts = parts(
@@ -954,12 +967,18 @@ mod tests {
         assert_eq!(
             heads,
             [
+                "your text “Like this:”",
                 "#change(block: 3)",
                 "#change(block: 4, to: 6)",
-                "#change(header: true)"
+                "#change(header: true)",
+                "#remark(block: 2)"
             ]
         );
-        assert_eq!(found[0].1, "New $x$.");
+        assert_eq!(found[1].1, "New $x$.");
+        assert_eq!(
+            opening("One two three four five six seven eight nine"),
+            "“One two three four five six seven eight …”"
+        );
         let request = fix_request(&[(
             "#change(block: 3)".into(),
             vec!["unknown variable: f".into()],

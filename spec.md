@@ -223,11 +223,11 @@ structure as soon as it is unambiguous.
     and says so. `#change(block: 17, to: 19)[…]` replaces consecutive blocks
     (one list, in order) as one change, e.g. wrapping them into a definition;
     remarks on the later ones move to the first.
-  - Before an answer with changes (blocks or header) is shown, they are compiled
-    as their cards render them ("Checking the changes…"); if some fail, Claude
-    gets their errors and gives the whole answer again ("Fixing the changes that
-    do not compile…"), at most twice, then the last answer is shown as it is
-    (errors under the cards). Only the answer shown stays in the conversation.
+  - Before an answer is shown, its text, remarks and changes (blocks or header)
+    are compiled as they render ("Checking the answer…"); if some fail, Claude
+    gets their errors and gives the whole answer again ("Fixing what does not
+    compile…"), at most twice, then the last answer is shown as it is (errors
+    under the cards). Only the answer shown stays in the conversation.
     Stop shows the answer as it is.
   - Where an answer's time went (model, prompt size and tokens, cache, time to
     the first text and to the end) is in the status line's tooltip, and logged

@@ -201,7 +201,8 @@ Learned the hard way (blurry text that Typesetter did not have):
   persistence; its only tools WebSearch and WebFetch, allowed up front since `-p`
   cannot ask; a tool call's whole `assistant` message gives the status line, and
   the text before it is dropped, so the answer is the reply after the last tool)
-- **Claude's changes are compiled before they are shown** (`check_answer`):
+- **Claude's answers are compiled before they are shown** (`check_answer`; its
+  text and remarks too, not just the changes):
   `editor_widget::check_typst` builds the jobs a card's editor would
   (`jobs::check_jobs`: every block, counter-sensitive ones from the initial
   counters instead of waiting for the block before, the paper's labels as
