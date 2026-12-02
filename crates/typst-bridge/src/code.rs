@@ -28,6 +28,18 @@ pub fn is_code(source: &str) -> bool {
     any
 }
 
+/// The index of the `]` that closes the content block `s` starts with
+/// (`[…] more`), read as Typst reads it: brackets in math (`$(a, b]$`),
+/// raw text and comments do not count. `None` if `s` does not
+/// start with one, or it is never closed.
+pub fn content_block_end(s: &str) -> Option<usize> {
+    let root = typst::syntax::parse_code(s);
+    let block = root.children().next()?;
+    let closed = block.kind() == SyntaxKind::ContentBlock
+        && block.children().last()?.kind() == SyntaxKind::RightBracket;
+    (closed && block.errors_and_warnings().0.is_empty()).then(|| block.len() - 1)
+}
+
 /// The labels that `@label` references in Typst `source` point to.
 pub fn refs_in_source(source: &str) -> Vec<String> {
     let mut out = vec![];
@@ -159,6 +171,17 @@ fn head(node: &SyntaxNode) -> String {
 mod tests {
     use super::*;
     use crate::{Around, BridgeWorld, block_document, compile};
+
+    #[test]
+    fn content_block_ends_as_typst_reads_it() {
+        assert_eq!(content_block_end("[a] b"), Some(2));
+        assert_eq!(content_block_end("[a [b] c]"), Some(8));
+        let s = "[on $(0, 1]$ and `]` and /* ] */] rest";
+        assert_eq!(content_block_end(s), Some(s.find("] rest").unwrap()));
+        assert_eq!(content_block_end("[$[0, 1)$] x"), Some(9));
+        assert_eq!(content_block_end("[open"), None);
+        assert_eq!(content_block_end("no block"), None);
+    }
 
     #[test]
     fn code_blocks_only_define() {

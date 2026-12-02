@@ -254,8 +254,11 @@ Learned the hard way (blurry text that Typesetter did not have):
   `link_url` accepts `block:`, a read-only editor emits `follow-place` with the id
   on a plain click, `go_to_block` finds nested blocks.
 - **Claude's remark proposals** are cut out of the answer text before import
-  (`chat::parts`, a small bracket/string matcher, not the Typst parser: `remark`
-  is not a function the answer could compile). Each shows as a `remark-card` with
+  (`chat::parts`, not by compiling: `remark` is not a function the answer could
+  compile). The arguments are read by a small bracket/string matcher; the body
+  `[…]` ends where Typst's parser ends it (`typst_bridge::content_block_end`), as
+  a bracket counter ended `$(0, 1]$` early and the rest showed as broken math.
+  Each shows as a `remark-card` with
   its own read-only editor in the card's dark text colour. The place is a block id
   plus a phrase; `Document::phrase_anchor` reads the block's text one caret
   position at a time (whitespace runs as one space, any non-text position a

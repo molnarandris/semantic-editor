@@ -382,10 +382,10 @@ fn call(s: &str) -> Option<Call<'_>> {
             Some((name.trim(), value.trim()))
         })
         .collect::<Option<Vec<_>>>()?;
-    let body = s[close + 1..].strip_prefix('[')?;
-    let end = matching(body, '[', ']')?;
-    let len = close + 1 + 1 + end + 1;
-    Some((args, body[..end].trim().to_string(), len))
+    let block = &s[close + 1..];
+    let end = typst_bridge::content_block_end(block)?;
+    let len = close + 1 + end + 1;
+    Some((args, block[1..end].trim().to_string(), len))
 }
 
 /// `text` without the `/* block 17 */` comments (and their line breaks)
@@ -1078,6 +1078,25 @@ mod tests {
             ]
         );
         assert_eq!(parts("No remarks."), [Part::Text("No remarks.".into())]);
+    }
+
+    /// A change ends where Typst ends its body: a bracket of an interval in
+    /// math does not end it (it did, and the rest of the change and the
+    /// text after it showed as broken math).
+    #[test]
+    fn answer_change_with_interval() {
+        let answer = "#change(block: 2)[On $(0, 1]$ and $[0, 1)$.] Then $x$.";
+        assert_eq!(
+            parts(answer),
+            [
+                Part::Change {
+                    block: 2,
+                    to: None,
+                    text: "On $(0, 1]$ and $[0, 1)$.".into(),
+                },
+                Part::Text(" Then $x$.".into()),
+            ]
+        );
     }
 
     /// A file call is cut out with its path and whole text (a language tag

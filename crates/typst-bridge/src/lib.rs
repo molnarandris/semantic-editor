@@ -16,7 +16,10 @@ pub mod worker;
 pub mod world;
 
 pub use calls::{call_shape, math_call_shape};
-pub use code::{code_display, is_code, label_values_in_source, labels_in_source, refs_in_source};
+pub use code::{
+    code_display, content_block_end, is_code, label_values_in_source, labels_in_source,
+    refs_in_source,
+};
 pub use compile::{
     Around, BLOCK_PAD_PT, Raster, block_document, compile, compile_pdf, outline_entry_rule,
     render_page, snippet_rule,
