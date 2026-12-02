@@ -122,11 +122,12 @@ fn extra_spaces_are_not_inserted() {
     assert!(!e.insert_text(" "), "second space ignored");
     e.insert_text("x  \t y");
     assert_eq!(texts(&e)[1], "ef x y");
-    // Before an existing space, a typed space is not stored, but goes in
-    // with the text typed next: a new word between two.
+    // Before an existing space, a typed space steps over it; the text typed
+    // next keeps a space after it: a new word between two.
     caret_at(&mut e, 1, 0, 2);
-    assert!(!e.insert_text(" "));
+    assert!(e.insert_text(" "));
     assert_eq!(texts(&e)[1], "ef x y");
+    assert_eq!(e.caret().offset, 3);
     e.insert_text("new");
     assert_eq!(texts(&e)[1], "ef new x y");
     assert_eq!(e.caret().offset, 6);
@@ -136,13 +137,28 @@ fn extra_spaces_are_not_inserted() {
     e.move_left();
     e.move_right();
     e.insert_text("Q");
-    assert_eq!(texts(&e)[1], "ef newQ x y");
+    assert_eq!(texts(&e)[1], "ef new Qx y");
     e.undo();
+    // Backspace right after the step steps back.
+    caret_at(&mut e, 1, 0, 2);
+    e.insert_text(" ");
+    assert!(e.backspace());
+    assert_eq!(texts(&e)[1], "ef new x y");
+    assert_eq!(e.caret().offset, 2);
     // A formula typed there gets the space too.
     caret_at(&mut e, 1, 0, 2);
     e.insert_text(" ");
     e.insert_text("$");
     assert_eq!(texts(&e)[1], "ef $ new x y");
+    e.undo();
+    // Before a last space, nothing after it: just a step, no space kept.
+    caret_at(&mut e, 1, 0, 10);
+    e.insert_text(" ");
+    e.move_left();
+    e.insert_text(" ");
+    assert_eq!(e.caret().offset, 11);
+    e.insert_text("z");
+    assert_eq!(texts(&e)[1], "ef new x y z");
     // No space at the start of a paragraph.
     caret_at(&mut e, 1, 0, 0);
     assert!(!e.insert_text(" "));

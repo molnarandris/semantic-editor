@@ -124,10 +124,14 @@ pub struct Editor {
     /// it starts is: if that word becomes a call, they are its first
     /// argument (select `x`, type `sqrt(`: `sqrt(x)`).
     held_wrap: Option<(CursorPath, Vec<MathNode>)>,
-    /// Caret position where a space was typed before an existing space: it
-    /// is not stored (Typst would collapse it) but goes in with the text
-    /// typed next there, so `foo| bar` + ` x` gives `foo x bar`.
+    /// Caret position in a formula where a space was typed that does not
+    /// show yet: it goes in with what is typed next there.
     held_space: Option<CursorPath>,
+    /// Caret position just past an existing space, where a space typed
+    /// before it stepped over it: text typed here goes in with a space
+    /// after it, caret before that space, so `foo| bar` + ` x` gives
+    /// `foo x| bar`. Nothing is stored for it, so leaving leaves one space.
+    held_trail: Option<CursorPath>,
     /// Call arguments opened with `(` (`sqrt(`); `)` leaves them.
     groups: HashSet<NodeId>,
     /// Typst's symbol names with modifiers (`times.o` → ⊗), provided by the
@@ -321,6 +325,7 @@ impl Editor {
             word: None,
             held_wrap: None,
             held_space: None,
+            held_trail: None,
             groups: HashSet::new(),
             resolver: None,
             calls: None,
@@ -409,6 +414,7 @@ impl Editor {
         self.anchor = None;
         let old = std::mem::replace(&mut self.caret, self.doc.fix_cursor(&caret));
         self.last = Last::Other;
+        self.held_trail = None;
         self.drop_left_title(&old);
         self.drop_left_call(&old);
     }
@@ -432,6 +438,7 @@ impl Editor {
         self.anchor = None;
         self.word = None;
         self.held_space = None;
+        self.held_trail = None;
         self.groups.clear();
     }
 
@@ -585,6 +592,7 @@ impl Editor {
                 debug_assert_eq!(self.doc.check_invariants(), Ok(()));
                 self.caret = self.doc.fix_cursor(&after);
                 self.last = last;
+                self.held_trail = None;
                 self.selected = None;
                 self.anchor = None;
                 true
@@ -603,6 +611,7 @@ impl Editor {
         self.selected = None;
         self.anchor = None;
         let changed = caret != self.caret;
+        self.held_trail = None;
         let old = std::mem::replace(&mut self.caret, caret);
         self.drop_left_title(&old);
         self.drop_left_call(&old);

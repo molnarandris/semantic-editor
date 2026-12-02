@@ -272,6 +272,14 @@ impl Editor {
         if self.held_space.take().as_ref() == Some(&self.caret) {
             return true;
         }
+        // Just past a space a typed space stepped over: step back.
+        if self.held_trail.as_ref() == Some(&self.caret) {
+            let back = CursorPath {
+                offset: self.caret.offset - 1,
+                ..self.caret.clone()
+            };
+            return self.jump(back);
+        }
         if self.selection().is_some() {
             return self.delete_range();
         }

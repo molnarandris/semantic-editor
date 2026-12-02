@@ -112,7 +112,8 @@ structure as soon as it is unambiguous.
 - **Text**: `*`/`_` start and end bold/italic (not right after a letter or digit);
   `` ` `` inline code; `~`, `--`, `---`; `\` + space or Shift+Enter a line break;
   `\` before a special char types it literally. Spaces Typst would collapse are
-  never stored.
+  never stored: a space typed before a space steps over it, and if more follows,
+  the word typed next keeps a space after it (`a| b`, space, `x` → `a x| b`).
 - **Calls and code**: `#name[` or `#name ` makes a call when the function takes
   content (from the header's `#let`s, imports or Typst's library); as a whole
   paragraph, a block call or environment (`#lemma(` with a title). `#code ` that is
