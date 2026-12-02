@@ -32,7 +32,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::tree::{Block, BlockNode, Document, Inline, InlineNode, MathKind, MathRow, NodeId};
+use crate::tree::{Block, BlockNode, Document, Inline, InlineNode, MathRow, NodeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Step {
@@ -597,7 +597,7 @@ fn row_positions(block: NodeId, path: Vec<Step>, row: &MathRow, out: &mut Vec<Cu
             path: path.clone(),
             offset: k,
         });
-        if let MathKind::Code(source) | MathKind::Text(source) = &node.kind {
+        if let Some(source) = node.kind.chars() {
             let mut p = path.clone();
             p.extend([Step::Index(k), Step::Chars]);
             for offset in 0..=source.chars().count() {
@@ -629,10 +629,8 @@ fn walk_row<'a>(row: &'a MathRow, path: &[Step]) -> Result<Target<'a>, usize> {
             let text = node.kind.tab().ok_or(0usize)?;
             Ok(Target::Opts { id: node.id, text })
         }
-        [Step::Index(k), Step::Chars] => match row.nodes.get(*k).map(|n| (n.id, &n.kind)) {
-            Some((id, MathKind::Code(text) | MathKind::Text(text))) => {
-                Ok(Target::Chars { id, text })
-            }
+        [Step::Index(k), Step::Chars] => match row.nodes.get(*k) {
+            Some(n) if let Some(text) = n.kind.chars() => Ok(Target::Chars { id: n.id, text }),
             _ => Err(0),
         },
         [Step::Index(k), child, rest @ ..] => {

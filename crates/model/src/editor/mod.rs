@@ -1333,8 +1333,14 @@ impl Editor {
                 "Backspace → remove the call, keep its text · Esc → cancel"
             }
             (Some(_), _) => "Backspace → delete selection · Esc → cancel",
-            (_, Some(_)) if self.code_atom().is_some() => {
-                "Ctrl+Enter or double click → edit code · Backspace → select, then delete"
+            (_, Some(_)) if let Some(id) = self.code_atom() => {
+                let space = self
+                    .doc
+                    .find_node(id)
+                    .and_then(|(r, k)| r.nodes[k].kind.math_space());
+                space.unwrap_or(
+                    "Ctrl+Enter or double click → edit code · Backspace → select, then delete",
+                )
             }
             (None, _) if self.source_block().is_some() && self.source_target().is_none() => {
                 "picture · ↑ → its options (width: 80%) · Enter → new paragraph · Backspace → delete"

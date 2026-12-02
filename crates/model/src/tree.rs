@@ -483,7 +483,54 @@ pub fn grid_rows(rows: &[usize], len: usize) -> Vec<std::ops::Range<usize>> {
 /// Bars Typst classes as fences: spaces written next to them show.
 pub const BARS: [&str; 3] = ["|", "‖", "⦀"];
 
+/// Typst's spaces in a formula (code atoms, `math.thin`) and their hints
+/// in the bottom bar.
+pub const MATH_SPACES: &[(&str, &str)] = &[
+    (
+        "thin",
+        "thin space (1/6 em) · Backspace → select, then delete",
+    ),
+    (
+        "med",
+        "medium space (2/9 em) · Backspace → select, then delete",
+    ),
+    (
+        "thick",
+        "thick space (5/18 em) · Backspace → select, then delete",
+    ),
+    (
+        "quad",
+        "quad space (1 em) · Backspace → select, then delete",
+    ),
+    (
+        "wide",
+        "wide space (2 em) · Backspace → select, then delete",
+    ),
+];
+
 impl MathKind {
+    /// A space of Typst's (`thin`, `quad`): its hint for the bottom bar.
+    pub fn math_space(&self) -> Option<&'static str> {
+        let MathKind::Code(src) = self else {
+            return None;
+        };
+        let name = src.strip_prefix("math.").unwrap_or(src);
+        MATH_SPACES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, d)| *d)
+    }
+
+    /// The chars the caret goes into: text, or a code atom's source (not a
+    /// space's, which the caret steps over like a symbol).
+    pub fn chars(&self) -> Option<&str> {
+        match self {
+            MathKind::Code(s) if self.math_space().is_none() => Some(s),
+            MathKind::Text(s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// The options of a call that has an options tab: one of Typst's
     /// functions that take options, or one with options already.
     pub fn tab(&self) -> Option<&str> {

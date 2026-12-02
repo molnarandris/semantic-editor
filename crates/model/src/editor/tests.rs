@@ -1343,6 +1343,22 @@ fn text_in_formulas_is_edited_in_place() {
     e.doc().check_invariants().unwrap();
 }
 
+/// A space in a formula (`thin`) is stepped over like a symbol, not
+/// opened as code; the bottom bar names it.
+#[test]
+fn math_spaces_are_stepped_over() {
+    let mut d = Document::empty();
+    let (x, thin, y) = (d.ident("x"), d.code("math.thin"), d.ident("y"));
+    d.blocks = vec![d.display(vec![x, thin, y])];
+    let mut e = Editor::new(d);
+    let id = e.doc().blocks[0].id;
+    e.set_caret(cursor(id, vec![], 1));
+    e.move_right();
+    assert_eq!(e.caret(), &cursor(id, vec![], 2));
+    assert_eq!(e.open_code(), None);
+    assert!(e.hint().starts_with("thin space"), "{}", e.hint());
+}
+
 /// Code in a formula is edited in place: ←/→ walk through its source
 /// (open while the caret is in it), typing keeps every char, Backspace
 /// takes chars, Esc leaves it just after; emptied, it goes. Undo works.

@@ -279,7 +279,7 @@ fn row_stops(
         if let Some(r) = r {
             right = r.right();
         }
-        if let MathKind::Code(source) | MathKind::Text(source) = &node.kind {
+        if let Some(source) = node.kind.chars() {
             let mut p = path.clone();
             p.extend([Step::Index(k), Step::Chars]);
             let before = out.last().expect("the stop before the atom");

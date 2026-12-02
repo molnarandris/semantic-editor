@@ -140,7 +140,9 @@ structure as soon as it is unambiguous.
   (with `t`/`b` only it is `base^…_…`).
   Options of math calls are edited in a tab above the call. Code in a formula
   (`#sym.brace.l`) is walked through by ←/→ and edited in place, its source showing
-  while the caret is in it; Esc leaves it.
+  while the caret is in it; Esc leaves it. Typst's spaces (`thin`, `med`, `thick`,
+  `quad`, `wide`) are stepped over like symbols; the bottom bar names the one before
+  the caret.
 - **Structure**: ←/→ walk all positions, entering and leaving structures;
   environments have positions just before and after them; footnote text is reached
   after its paragraph, where it is shown. Backspace on a structure selects it first,

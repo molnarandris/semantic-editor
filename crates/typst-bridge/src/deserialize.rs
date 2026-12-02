@@ -1637,6 +1637,11 @@ $ f(x) &= cases(1 "if" x > 0, 0) \
             panic!("a whole formula as math");
         };
         assert_eq!(nodes.len(), 3);
+        let Fragment::Math(nodes) = parse_fragment("a thin b quad c", true) else {
+            panic!("spaces as math");
+        };
+        assert!(nodes[1].kind.math_space().is_some(), "{nodes:?}");
+        assert!(nodes[3].kind.math_space().is_some(), "{nodes:?}");
     }
 
     /// A block Claude rewrites: one heading or paragraph is one block, a
