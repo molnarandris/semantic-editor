@@ -1544,8 +1544,7 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         pane.stopped.set(false);
         pane.set_running(true);
         if pane.fixes.get() > 0 {
-            pane.status
-                .set_label("Fixing what does not compile…");
+            pane.status.set_label("Fixing what does not compile…");
         }
     }
     let (Some(stdin), Some(stdout), Some(stderr)) = (
