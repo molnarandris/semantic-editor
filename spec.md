@@ -153,6 +153,7 @@ structure as soon as it is unambiguous.
   Ctrl+click follows it, Alt+← goes back. Jumps land a third down the view.
 - **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces (whole
   blocks across blocks). Copy writes Typst as the export does; paste reads Typst.
+  A whole inline formula (`$…$`) pasted into a formula goes in without its dollars.
 
 ## Files
 

@@ -1187,7 +1187,14 @@ fn code_opt(named: ast::Named) -> Option<String> {
 /// anything else blocks.
 pub fn parse_fragment(text: &str, in_math: bool) -> Fragment {
     if in_math {
-        let doc = import_typ(&format!("${}$", text.trim()));
+        // A whole formula copied (`$…$`) goes in without its dollars.
+        let t = text.trim();
+        let t = t
+            .strip_prefix('$')
+            .and_then(|s| s.strip_suffix('$'))
+            .filter(|s| !s.contains('$'))
+            .unwrap_or(t);
+        let doc = import_typ(&format!("${t}$"));
         if let [block] = &doc.blocks[..]
             && let Block::Paragraph(inlines) = &block.kind
             && let [_, m, _] = &inlines[..]
@@ -1624,6 +1631,10 @@ $ f(x) &= cases(1 "if" x > 0, 0) \
         assert!(matches!(blocks[0].kind, Block::RawTypst(_)), "{blocks:?}");
         let Fragment::Math(nodes) = parse_fragment("x^2 + 1", true) else {
             panic!("math");
+        };
+        assert_eq!(nodes.len(), 3);
+        let Fragment::Math(nodes) = parse_fragment("$x^2 + 1$", true) else {
+            panic!("a whole formula as math");
         };
         assert_eq!(nodes.len(), 3);
     }
