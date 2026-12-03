@@ -1465,6 +1465,35 @@ impl Document {
         }
     }
 
+    /// The references to `label`, anywhere: each as the owner of its inline
+    /// list (a block, or an inline call for its body), its index there and
+    /// its id.
+    pub fn refs_to(&self, label: &str) -> Vec<(NodeId, usize, NodeId)> {
+        fn find(
+            v: &[InlineNode],
+            owner: NodeId,
+            label: &str,
+            out: &mut Vec<(NodeId, usize, NodeId)>,
+        ) {
+            for (index, inline) in v.iter().enumerate() {
+                match &inline.kind {
+                    Inline::Ref(l) if l == label => out.push((owner, index, inline.id)),
+                    Inline::Call { body, .. } => find(body, inline.id, label, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut all = vec![];
+        all_blocks(&self.blocks, &mut all);
+        let mut out = vec![];
+        for block in all {
+            if let Some(v) = block.kind.text_inlines() {
+                find(v, block.id, label, &mut out);
+            }
+        }
+        out
+    }
+
     /// The label of reference `id`, if `id` is a reference.
     pub fn ref_label(&self, id: NodeId) -> Option<&str> {
         fn find(inlines: &[InlineNode], id: NodeId) -> Option<&str> {

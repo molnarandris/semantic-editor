@@ -148,6 +148,9 @@ pub struct Editor {
     /// The other end of a range selection (Shift + a move, a drag); the
     /// caret is its head. `None`: no range.
     anchor: Option<CursorPath>,
+    /// The label the caret is in and its name when the caret came in: when
+    /// the caret leaves it renamed, references follow.
+    label_start: Option<(NodeId, String)>,
 }
 
 /// Looks up a symbol name with `.modifiers`; `None` if it is not a symbol.
@@ -332,6 +335,7 @@ impl Editor {
             math_calls: None,
             back: vec![],
             anchor: None,
+            label_start: None,
         }
     }
 
@@ -417,6 +421,7 @@ impl Editor {
         self.held_trail = None;
         self.drop_left_title(&old);
         self.drop_left_call(&old);
+        self.label_moved(&old);
     }
 
     /// How many edits were applied (see [`History::edits`]).
@@ -615,6 +620,7 @@ impl Editor {
         let old = std::mem::replace(&mut self.caret, caret);
         self.drop_left_title(&old);
         self.drop_left_call(&old);
+        self.label_moved(&old);
         changed
     }
 
@@ -711,6 +717,58 @@ impl Editor {
             .is_ok()
         {
             self.caret = self.doc.fix_cursor(&after);
+        }
+    }
+
+    /// After the caret moved from `old`: entering a label notes its name;
+    /// leaving it renamed (from one name to another) renames the
+    /// references to it, in the same undo step as the typing.
+    fn label_moved(&mut self, old: &CursorPath) {
+        let label_of = |c: &CursorPath| (c.path == [Step::Label]).then_some(c.block);
+        let (was, now) = (label_of(old), label_of(&self.caret));
+        if was == now {
+            return;
+        }
+        if let Some((block, before)) = self.label_start.take()
+            && was == Some(block)
+        {
+            self.rename_refs(block, &before);
+        }
+        if let Some(block) = now {
+            let name = self.doc.block(block).map(|b| b.label.clone());
+            self.label_start = name.map(|n| (block, n));
+        }
+    }
+
+    /// The label of `block` was `before`: references to that name follow
+    /// it to the current one (not from or to no label).
+    fn rename_refs(&mut self, block: NodeId, before: &str) {
+        let Some(now) = self.doc.block(block).map(|b| b.label.clone()) else {
+            return;
+        };
+        if self.read_only || before.is_empty() || now.is_empty() || now == before {
+            return;
+        }
+        let ops: Vec<Op> = self
+            .doc
+            .refs_to(before)
+            .into_iter()
+            .map(|(owner, index, id)| Op::Replace {
+                seq: Seq::Inlines(owner),
+                index,
+                count: 1,
+                items: Items::Inlines(vec![InlineNode {
+                    id,
+                    kind: Inline::Ref(now.clone()),
+                }]),
+            })
+            .collect();
+        if ops.is_empty() {
+            return;
+        }
+        let caret = self.caret.clone();
+        if let Err(e) = self.history.apply_merged(&mut self.doc, ops, caret) {
+            debug_assert!(false, "renaming references failed: {e}");
         }
     }
 

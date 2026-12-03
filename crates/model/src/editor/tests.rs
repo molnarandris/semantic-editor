@@ -2333,6 +2333,42 @@ fn select_with(e: &mut Editor, mut moves: impl FnMut(&mut Editor)) {
     e.set_anchor(anchor);
 }
 
+/// A label renamed in its pill: when the caret leaves it, the references
+/// to the old name follow, undone with the last typing.
+#[test]
+fn renaming_a_label_renames_its_references() {
+    let mut d = Document::empty();
+    let y = d.ident("y");
+    let mut disp = d.display(vec![y]);
+    disp.label = "eq:a".into();
+    let (t1, r, t2) = (d.text("see "), d.reference("eq:a"), d.text(" and"));
+    let r2 = d.reference("other");
+    let t3 = d.text("");
+    let p = d.paragraph(vec![t1, r, t2, r2, t3]);
+    d.blocks = vec![disp, p];
+    let mut e = Editor::new(d);
+    let para_end = e.doc().end_of(&e.doc().blocks[1]);
+    e.set_caret(e.doc().start_of(&e.doc().blocks[0]));
+    assert!(e.enter_label());
+    e.backspace();
+    e.insert_text("b");
+    assert_eq!(e.doc().blocks[0].label, "eq:b");
+    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}", "not while typing");
+    e.set_caret(para_end.clone());
+    assert_eq!(texts(&e)[1], "see @{eq:b} and@{other}");
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo()); // the typed `b`, with the renaming
+    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
+    assert!(e.undo()); // the deleted `b`
+    assert_eq!(e.doc().blocks[0].label, "eq:a");
+    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
+    // Into the label and out again, unchanged: nothing happens.
+    e.set_caret(e.doc().start_of(&e.doc().blocks[0]));
+    assert!(e.enter_label());
+    e.set_caret(para_end.clone());
+    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
+}
+
 /// Across blocks inside a proof (over a display formula): the blocks of
 /// the proof's body, not the whole proof.
 #[test]

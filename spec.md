@@ -152,7 +152,8 @@ structure as soon as it is unambiguous.
 - **Lists**: `- `, `+ `, `/ ` start items; Enter, Backspace, Tab, Shift+Tab as in word
   processors.
 - **Labels and references**: labels are pills beside the page, entered only by
-  clicking. `@` starts a reference with completion of labels and bibliography keys;
+  clicking; a label renamed there takes its references along when the caret leaves
+  it. `@` starts a reference with completion of labels and bibliography keys;
   Ctrl+click follows it, Alt+← goes back. Jumps land a third down the view.
 - **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces (whole
   blocks across blocks, within the innermost environment both ends are in: inside
