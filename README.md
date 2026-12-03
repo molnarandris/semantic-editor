@@ -41,7 +41,7 @@ and their own file formats. This editor tries to give you both:
   roots, accents, `cases`, matrices, `attach`, `lr(…)`, function calls with their
   options. Symbol names complete as you type (`alpha` → α, `->` → →). Tab after a
   symbol steps through its variants, as in TeXmacs (`*`: ⋅ × ∗ ⋆ ∘ ⊗), those the paper
-  uses most first; when the caret rests there they also show in a pop-up to click.
+  uses most first; a pop-up shows them once Tab is pressed, to click.
 - **Figures** with captions: pictures copied into the project, CeTZ diagrams.
 - **Labels and references:** labels shown as pills beside the page. `@` offers the
   labels, or a number: `@Eq. 15`. Ctrl+click follows a reference. Renaming a label

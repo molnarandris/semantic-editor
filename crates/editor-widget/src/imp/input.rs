@@ -333,8 +333,11 @@ impl SemEditor {
             Command::Undo => _ = ed.undo(),
             Command::Redo => _ = ed.redo(),
             Command::Escape => _ = ed.escape(),
-            Command::NextSlot => _ = ed.next_slot(false),
-            Command::PrevSlot => _ = ed.next_slot(true),
+            Command::NextSlot | Command::PrevSlot => {
+                // Tab on a symbol with variants: the pop-up shows them.
+                self.var_tabbed.set(ed.variants().is_some());
+                _ = ed.next_slot(matches!(cmd, Command::PrevSlot));
+            }
             Command::Heading(level) => _ = ed.set_heading(level),
             Command::DocStart => {
                 let c = ed.doc().doc_start();

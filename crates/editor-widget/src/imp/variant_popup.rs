@@ -1,20 +1,14 @@
-//! The variants pop-up: when the caret has rested for a moment right after
-//! a symbol with variants (`⋅ × ∗ ⋆ ∘ ⊗`), they show under it, the current
-//! one raised. A click puts one in; Tab steps through them as without the
-//! pop-up, which follows. It never takes the focus; a move elsewhere, a
-//! scroll or leaving the editor hides it.
-
-use std::time::Duration;
+//! The variants pop-up: Tab on a symbol with variants (`⋅ × ∗ ⋆ ∘ ⊗`)
+//! shows them under it, the current one raised. A click puts one in; more
+//! Tabs step through them, the pop-up following. It never takes the focus;
+//! a move elsewhere, other typing, a scroll or leaving the editor hides it.
 
 use super::*;
 
-/// How long the caret has to rest before the pop-up shows.
-const PAUSE: Duration = Duration::from_millis(500);
-
 impl SemEditor {
-    /// After a command or a move: a symbol changed in place (Tab, a click)
-    /// updates the pop-up shown; a new place hides it and shows it again
-    /// once the caret rests there.
+    /// After a command or a move: Tab on a symbol (see `var_tabbed`) shows
+    /// the pop-up; a symbol changed in place (more Tabs, a click) updates
+    /// the one shown; anything else hides it.
     pub(super) fn update_variant_popup(&self) {
         let (key, variants) = {
             let ed = self.editor.borrow();
@@ -26,28 +20,20 @@ impl SemEditor {
             *self.var_key.borrow_mut() = None;
             return;
         };
+        if self.var_tabbed.take() {
+            *self.var_key.borrow_mut() = key;
+            self.show_variant_popup();
+            return;
+        }
         let shown = self.var_popup.get().is_some_and(|(p, _)| p.is_visible());
         if shown && *self.var_key.borrow() == key {
             self.fill_variant_popup(&group, index);
             return;
         }
-        self.hide_variant_popup();
-        *self.var_key.borrow_mut() = key;
-        let weak = self.obj().downgrade();
-        let id = glib::timeout_add_local_once(PAUSE, move || {
-            if let Some(obj) = weak.upgrade() {
-                let imp = obj.imp();
-                imp.var_timer.take();
-                imp.show_variant_popup();
-            }
-        });
-        *self.var_timer.borrow_mut() = Some(id);
+        self.drop_variant_popup();
     }
 
     pub(super) fn hide_variant_popup(&self) {
-        if let Some(id) = self.var_timer.take() {
-            id.remove();
-        }
         if let Some((popup, _)) = self.var_popup.get() {
             popup.popdown();
         }

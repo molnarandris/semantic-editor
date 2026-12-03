@@ -260,10 +260,11 @@ pub struct SemEditor {
     sel_key: RefCell<Option<(CursorPath, CursorPath)>>,
     sel_timer: RefCell<Option<glib::SourceId>>,
     /// The variants pop-up (see `variant_popup.rs`): it and its row of
-    /// buttons, the caret it is for and the wait before it shows.
+    /// buttons, the caret it is for, and whether the last key was Tab on a
+    /// symbol with variants (it then shows).
     var_popup: OnceCell<(gtk::Popover, gtk::Box)>,
     var_key: RefCell<Option<CursorPath>>,
-    var_timer: RefCell<Option<glib::SourceId>>,
+    var_tabbed: Cell<bool>,
     /// Places shaded as remarks' ranges are (those of a replacement from
     /// Claude, while shown).
     pub(crate) places: RefCell<Vec<model::Anchor>>,
