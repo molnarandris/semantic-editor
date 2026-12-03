@@ -40,6 +40,9 @@ thread_local! {
 
 pub struct Window {
     pub window: adw::ApplicationWindow,
+    /// This window among the app's (from 1), for the tools: its chat's
+    /// Claude reads this window's paper.
+    id: u64,
     editor: SemEditor,
     title: adw::WindowTitle,
     toasts: adw::ToastOverlay,
@@ -219,8 +222,12 @@ impl Window {
             window.add_css_class("devel");
         }
 
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        chat.set_window(id);
         let this = Rc::new(Self {
             window,
+            id,
             editor,
             title,
             toasts,
@@ -272,11 +279,6 @@ impl Window {
                 this.update_scratch();
                 this.update_remarks();
             }
-        });
-        let weak = Rc::downgrade(self);
-        self.chat.connect_paper(move || match weak.upgrade() {
-            Some(this) => this.project(),
-            None => Default::default(),
         });
         let weak = Rc::downgrade(self);
         self.chat.connect_context(move || match weak.upgrade() {
@@ -708,8 +710,9 @@ impl Window {
         }
     }
 
-    /// What Claude reads of the project: the paper's Typst with block ids
-    /// (a block being edited in the side pane taken first) and its files.
+    /// What Claude reads of the project (the `read_paper` tool): the
+    /// paper's Typst with block ids (a block being edited in the side pane
+    /// taken first) and its files.
     fn project(&self) -> crate::chat::Project {
         self.apply_block_edit();
         let doc = self.editor.document();

@@ -32,9 +32,12 @@ pub struct Message {
 
 /// Replaces Claude Code's own system prompt.
 pub const SYSTEM_PROMPT: &str = "You are discussing a mathematical paper with \
-its author, a mathematician. The paper is written in Typst; its source is given \
-between <paper> and </paper>, each block (paragraph, heading, formula, \
-theorem, list item, …) after a comment with its id, /* block 17 */. Be \
+its author, a mathematician. The paper is written in Typst and open in the \
+author's editor. Read it with the read_paper tool before answering about it: \
+it gives the paper's source between <paper> and </paper>, each block \
+(paragraph, heading, formula, theorem, list item, …) after a comment with its \
+id, /* block 17 */, and the project's text files; read_block reads one block \
+again by its id. Be \
 brief: answer in a few sentences unless asked for more, with no preamble, no \
 restating of the question and no summary at the end. Format your answers as \
 Typst markup, not Markdown: *bold*, _emphasis_, lists with - or +. Write all mathematics in Typst math syntax, never LaTeX: \
@@ -75,7 +78,7 @@ cannot be changed. To make one edit in many places \
 change per block: write, on a line of its own, #replace(about: \"what it \
 does\", (`find`, `replace by`), (`find`, `replace by`)): pairs of raw text, \
 one pair for each variant of the edit. The places are found in each block's \
-Typst as given in <paper> (not across blocks, not in the header or code). \
+Typst as read_paper gives it (not across blocks, not in the header or code). \
 In the find text, spaces match any spaces or none, and a hole {1}, {2}, … \
 matches a piece with balanced brackets not crossing a $, as short as \
 possible; the same hole in the replacement puts that piece back. E.g. \
@@ -471,10 +474,10 @@ pub struct Project {
     pub others: Vec<String>,
 }
 
-/// What goes to `claude` on stdin: the paper, its files, the earlier
-/// messages and the question.
-pub fn prompt(project: &Project, earlier: &[Message], question: &Message) -> String {
-    let mut out = project_text(project);
+/// What goes to `claude` on stdin: the earlier messages and the question
+/// (the paper Claude reads with its tools).
+pub fn prompt(earlier: &[Message], question: &Message) -> String {
+    let mut out = String::new();
     if !earlier.is_empty() {
         out.push_str("Our conversation so far:\n\n");
         for m in earlier {
@@ -526,7 +529,28 @@ pub const CONFIG_DIR: &str = ".config/semantic-editor/claude";
 /// so no project's `CLAUDE.md` is read. It has its own config folder
 /// ([`CONFIG_DIR`]), so it can be signed in to another account than the
 /// user's Claude Code.
-pub fn command(in_flatpak: bool) -> Vec<String> {
+///
+/// Its tools: the web, and the paper of window `window` through the app's
+/// MCP helper (`semantic-editor-mcp --window N`, run in the Flatpak by
+/// `flatpak run`), allowed up front since `-p` cannot ask.
+pub fn command(in_flatpak: bool, window: u64) -> Vec<String> {
+    let helper = match in_flatpak {
+        true => serde_json::json!({
+            "command": "flatpak",
+            "args": ["run", "--command=semantic-editor-mcp", crate::app_id::APP_ID,
+                "--window", window.to_string()],
+        }),
+        false => serde_json::json!({
+            "command": std::env::current_exe()
+                .map(|exe| exe.with_file_name("semantic-editor-mcp"))
+                .unwrap_or_default(),
+            "args": ["--window", window.to_string()],
+        }),
+    };
+    let mcp = serde_json::json!({ "mcpServers": { "paper": helper } }).to_string();
+    let mut allowed = vec!["WebSearch".to_string(), "WebFetch".into()];
+    allowed.extend(crate::window::tools::allowed("paper"));
+    let allowed = allowed.join(",");
     let claude = [
         "claude",
         "-p",
@@ -538,7 +562,9 @@ pub fn command(in_flatpak: bool) -> Vec<String> {
         "--tools",
         "WebSearch,WebFetch",
         "--allowedTools",
-        "WebSearch,WebFetch",
+        allowed.as_str(),
+        "--mcp-config",
+        mcp.as_str(),
         "--strict-mcp-config",
         "--no-session-persistence",
         "--setting-sources",
@@ -780,6 +806,12 @@ fn tool_status(name: &str, input: &serde_json::Value) -> String {
                 false => format!("Reading {host}…"),
             }
         }
+        "mcp__paper__read_paper" => "Reading the paper…".into(),
+        "mcp__paper__read_selection" => "Reading the selection…".into(),
+        "mcp__paper__read_block" => match input["block"].as_u64() {
+            Some(block) => format!("Reading block {block}…"),
+            None => "Reading a block…".into(),
+        },
         _ => format!("Using {name}…"),
     }
 }
@@ -914,20 +946,14 @@ mod tests {
     }
 
     #[test]
-    fn prompt_holds_paper_conversation_and_selection() {
+    fn prompt_holds_conversation_and_selection() {
         let quote = Quote {
             place: place(Some("Results"), "theorem", "#theorem[$a = b$]"),
             source: "$a = b$".into(),
         };
-        let project = Project {
-            paper: "= Paper".into(),
-            files: vec![("refs.bib".into(), "@misc{a}\n".into())],
-            others: vec!["images/a.png".into()],
-        };
-        let first = prompt(&project, &[], &user("Why?", Some(quote.clone())));
-        assert!(first.starts_with("<paper>\n= Paper\n</paper>"));
-        assert!(first.contains("<file path=\"refs.bib\">\n@misc{a}\n</file>"));
-        assert!(first.contains("(not text): images/a.png"));
+        let first = prompt(&[], &user("Why?", Some(quote.clone())));
+        assert!(!first.contains("<paper>"), "read with the tools");
+        assert!(first.starts_with("<message from=\"Me\">"));
         assert!(!first.contains("conversation so far"));
         assert!(first.contains("in section \"Results\", in this theorem:\n#theorem[$a = b$]"));
         assert!(first.contains("<selection>\n$a = b$\n</selection>"));
@@ -937,7 +963,7 @@ mod tests {
             quote: None,
         };
         let earlier = [user("Why?", Some(quote)), answer];
-        let second = prompt(&project, &earlier, &user("Sure?", None));
+        let second = prompt(&earlier, &user("Sure?", None));
         let (before, after) = second.split_once("My new question").unwrap();
         assert!(before.contains("<message from=\"You\">\nBecause.\n</message>"));
         assert!(after.contains("<message from=\"Me\">\nSure?\n</message>"));
@@ -946,9 +972,22 @@ mod tests {
 
     #[test]
     fn command_runs_on_the_host_in_the_flatpak() {
-        let host = command(true);
+        let host = command(true, 3);
         assert_eq!(host[..3], ["flatpak-spawn", "--host", "--directory=/tmp"]);
-        let local = command(false);
+        // The paper through the app's helper, for this window.
+        let mcp = host.iter().position(|a| a == "--mcp-config").unwrap();
+        let config: serde_json::Value = serde_json::from_str(&host[mcp + 1]).unwrap();
+        let helper = &config["mcpServers"]["paper"];
+        assert_eq!(helper["command"], "flatpak");
+        let args: Vec<&str> = helper["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a.as_str())
+            .collect();
+        assert_eq!(args[..2], ["run", "--command=semantic-editor-mcp"]);
+        assert_eq!(args[3..], ["--window", "3"]);
+        let local = command(false, 3);
         assert_eq!(local[..2], ["bash", "-lc"]);
         assert!(
             local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec")
@@ -957,7 +996,7 @@ mod tests {
         let tools = local.iter().position(|a| a == "--tools").unwrap();
         assert_eq!(local[tools + 1], "WebSearch,WebFetch", "the web only");
         let allowed = local.iter().position(|a| a == "--allowedTools").unwrap();
-        assert_eq!(local[allowed + 1], "WebSearch,WebFetch");
+        assert!(local[allowed + 1].starts_with("WebSearch,WebFetch,mcp__paper__read_paper,"));
     }
 
     /// An answer's text, remarks and changes are checked, named as Claude

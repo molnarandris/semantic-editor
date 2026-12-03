@@ -30,7 +30,6 @@ use crate::replace::{Pair, Places};
 /// The text colour of a remark card (cream in either theme).
 const REMARK_TEXT: &str = "#2e2a22";
 
-type Paper = Box<dyn Fn() -> chat::Project>;
 /// The paper's header and labels, for an answer to be shown with.
 type Context = Box<dyn Fn() -> (String, Vec<Outside>)>;
 type Follow = Box<dyn Fn(Place)>;
@@ -158,8 +157,8 @@ pub struct ChatPane {
     /// last answer sent back (shown if no fixed one comes).
     fixes: Cell<u32>,
     unfixed: RefCell<Option<String>>,
-    /// The paper's Typst, asked for on every question.
-    paper: RefCell<Option<Paper>>,
+    /// The window's id: Claude's tools read that window's paper.
+    window: Cell<u64>,
     context: RefCell<Option<Context>>,
     /// Go to a place of the paper (a click on a reference or a link in an
     /// answer).
@@ -328,7 +327,7 @@ impl ChatPane {
             checking: Cell::new(false),
             fixes: Cell::new(0),
             unfixed: RefCell::new(None),
-            paper: RefCell::default(),
+            window: Cell::new(0),
             context: RefCell::default(),
             follow: Rc::default(),
             remark_hooks: RefCell::default(),
@@ -369,9 +368,9 @@ impl ChatPane {
         this
     }
 
-    /// Call `f` for the paper's Typst and files when a question is asked.
-    pub fn connect_paper(&self, f: impl Fn() -> chat::Project + 'static) {
-        *self.paper.borrow_mut() = Some(Box::new(f));
+    /// The window this chat is in (see [`Self::window`]).
+    pub fn set_window(&self, id: u64) {
+        self.window.set(id);
     }
 
     /// Call `f` for the paper's header and labels when an answer is shown.
@@ -554,13 +553,7 @@ impl ChatPane {
             quote: self.quote.borrow().clone(),
         };
         let picture = self.quote_paintable.borrow().clone();
-        let project = self
-            .paper
-            .borrow()
-            .as_ref()
-            .map(|f| f())
-            .unwrap_or_default();
-        let prompt = chat::prompt(&project, &self.messages.borrow(), &question);
+        let prompt = chat::prompt(&self.messages.borrow(), &question);
         self.set_input("");
         self.set_quote(None, None);
         self.append(&question, picture.as_ref());
@@ -710,12 +703,6 @@ impl ChatPane {
             return;
         }
         self.fixes.set(self.fixes.get() + 1);
-        let project = self
-            .paper
-            .borrow()
-            .as_ref()
-            .map(|f| f())
-            .unwrap_or_default();
         let mut earlier = self.messages.borrow().clone();
         earlier.push(Message {
             author: Author::Claude,
@@ -727,7 +714,7 @@ impl ChatPane {
             text: chat::fix_request(&failures),
             quote: None,
         };
-        let prompt = chat::prompt(&project, &earlier, &request);
+        let prompt = chat::prompt(&earlier, &request);
         self.unfixed.replace(Some(text));
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move { run(weak, prompt, answer).await });
@@ -1517,7 +1504,8 @@ fn append_log(line: &str) {
 
 async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let in_flatpak = std::path::Path::new("/.flatpak-info").exists();
-    let argv = chat::command(in_flatpak);
+    let window = pane.upgrade().map_or(0, |p| p.window.get());
+    let argv = chat::command(in_flatpak, window);
     let argv: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
     let flags = gio::SubprocessFlags::STDIN_PIPE
         | gio::SubprocessFlags::STDOUT_PIPE

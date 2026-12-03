@@ -20,6 +20,14 @@ use app_id::{APP_ID, TOOLS_INTERFACE, tools_path};
 const PROTOCOL: &str = "2025-06-18";
 
 fn main() {
+    // `--window N`: the tools work on that window's paper (its chat), else
+    // on the window used last.
+    let args: Vec<String> = std::env::args().collect();
+    let window = args
+        .iter()
+        .position(|a| a == "--window")
+        .and_then(|i| args.get(i + 1)?.parse::<u64>().ok())
+        .unwrap_or(0);
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE);
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -58,7 +66,7 @@ fn main() {
                 let name = message["params"]["name"].as_str().unwrap_or("");
                 let args = message["params"]["arguments"].clone();
                 let (text, is_error) = match &bus {
-                    Ok(bus) => call_tool(bus, name, &args),
+                    Ok(bus) => call_tool(bus, window, name, &args),
                     Err(e) => (format!("No session bus: {e}"), true),
                 };
                 Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
@@ -118,8 +126,8 @@ fn list_tools(bus: &gio::DBusConnection) -> Result<Value, String> {
     serde_json::from_str(&tools).map_err(|e| e.to_string())
 }
 
-fn call_tool(bus: &gio::DBusConnection, name: &str, args: &Value) -> (String, bool) {
-    let params = glib::Variant::from((name, args.to_string()));
+fn call_tool(bus: &gio::DBusConnection, window: u64, name: &str, args: &Value) -> (String, bool) {
+    let params = glib::Variant::from((name, args.to_string(), window));
     match app_call(bus, "CallTool", Some(&params)) {
         Ok(reply) => reply
             .get::<(String, bool)>()

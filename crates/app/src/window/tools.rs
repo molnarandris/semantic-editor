@@ -37,12 +37,21 @@ pub fn list() -> Value {
     ])
 }
 
-/// Run tool `name` on the paper of the window used last (else the newest):
-/// its text, or what went wrong.
-pub fn call(app: &adw::Application, name: &str, args: &Value) -> Result<String, String> {
+/// Run tool `name` on the paper of window `window` (its chat's Claude), or
+/// with 0 of the window used last (else the newest): its text, or what
+/// went wrong.
+pub fn call(
+    app: &adw::Application,
+    window: u64,
+    name: &str,
+    args: &Value,
+) -> Result<String, String> {
     let active = app.active_window();
-    let window = WINDOWS.with(|windows| {
+    let found = WINDOWS.with(|windows| {
         let windows = windows.borrow();
+        if window != 0 {
+            return windows.iter().find(|w| w.id == window).cloned();
+        }
         let used = active.and_then(|a| {
             windows
                 .iter()
@@ -51,8 +60,23 @@ pub fn call(app: &adw::Application, name: &str, args: &Value) -> Result<String, 
         });
         used.or_else(|| windows.last().cloned())
     });
-    let window = window.ok_or("No paper is open in the editor.")?;
-    window.tool(name, args)
+    let found = found.ok_or(match window {
+        0 => "No paper is open in the editor.",
+        _ => "That window of the editor has been closed.",
+    })?;
+    found.tool(name, args)
+}
+
+/// The tools' names as Claude Code allows them for server `server`
+/// (`mcp__paper__read_paper`, …).
+pub fn allowed(server: &str) -> Vec<String> {
+    list()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["name"].as_str())
+        .map(|name| format!("mcp__{server}__{name}"))
+        .collect()
 }
 
 impl Window {

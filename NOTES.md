@@ -214,7 +214,8 @@ Learned the hard way (blurry text that Typesetter did not have):
   name with the placeholder email `none`.
 - **No backslash commands in math**: names resolve when the word ends, as in Typst.
 - **Chat runs the user's Claude Code** (`claude -p` through `flatpak-spawn --host`,
-  stream JSON, stateless: paper and conversation on stdin each time; `--bare` cannot
+  stream JSON, stateless: the conversation on stdin each time, the paper read with the
+  MCP tools of its own window (`--mcp-config`, helper with `--window N`); `--bare` cannot
   use the subscription). Own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`)
   so it can use another account. Tools: only WebSearch and WebFetch, allowed up front
   since `-p` cannot ask. Timings go to `chat-timings.jsonl` in the app's cache; Claude

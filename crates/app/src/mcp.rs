@@ -17,6 +17,7 @@ const INTERFACE_XML: &str = r#"
     <method name="CallTool">
       <arg type="s" name="name" direction="in"/>
       <arg type="s" name="arguments" direction="in"/>
+      <arg type="t" name="window" direction="in"/>
       <arg type="s" name="text" direction="out"/>
       <arg type="b" name="is_error" direction="out"/>
     </method>
@@ -46,13 +47,15 @@ pub fn serve(app: &adw::Application) {
             };
             let reply = match method {
                 "ListTools" => Some((crate::window::tools::list().to_string(),).to_variant()),
-                "CallTool" => params.get::<(String, String)>().map(|(name, args)| {
-                    let args = serde_json::from_str(&args).unwrap_or_default();
-                    match crate::window::tools::call(&app, &name, &args) {
-                        Ok(text) => (text, false).to_variant(),
-                        Err(text) => (text, true).to_variant(),
-                    }
-                }),
+                "CallTool" => params
+                    .get::<(String, String, u64)>()
+                    .map(|(name, args, window)| {
+                        let args = serde_json::from_str(&args).unwrap_or_default();
+                        match crate::window::tools::call(&app, window, &name, &args) {
+                            Ok(text) => (text, false).to_variant(),
+                            Err(text) => (text, true).to_variant(),
+                        }
+                    }),
                 _ => None,
             };
             match reply {
