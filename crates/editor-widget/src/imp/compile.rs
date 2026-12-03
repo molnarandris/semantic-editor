@@ -154,6 +154,16 @@ impl SemEditor {
         if *self.outside.borrow() == outside {
             return;
         }
+        // `@Eq. 55` typed here refers to the paper's equation 55.
+        let numbers = outside
+            .iter()
+            .filter(|o| !o.target.value.is_empty())
+            .map(|o| {
+                let n: Vec<String> = o.target.value.iter().map(i64::to_string).collect();
+                (o.label.clone(), o.kind.clone(), n.join("."))
+            })
+            .collect();
+        self.editor.borrow_mut().set_outside_numbers(numbers);
         *self.outside.borrow_mut() = outside;
         self.submit_blocks(false);
     }

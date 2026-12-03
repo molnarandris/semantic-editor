@@ -1327,7 +1327,10 @@ mod tests {
         // But a block referred to by a number label it does not have is
         // said (Claude's wrong id).
         let errors = check("See @sem-number-5.", "");
-        assert!(errors.iter().any(|e| e.contains("sem-number-5")), "{errors:?}");
+        assert!(
+            errors.iter().any(|e| e.contains("sem-number-5")),
+            "{errors:?}"
+        );
         let numbered = "= One\n\n$ a $ <eq:a>\n\n= Two\n\n$ b $ <eq:b>\n\nBy @eq:a.";
         assert_eq!(
             check(numbered, "#set math.equation(numbering: \"(1)\")"),

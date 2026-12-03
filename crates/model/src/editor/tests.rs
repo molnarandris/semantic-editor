@@ -2287,6 +2287,25 @@ fn references_by_number_end_anyhow() {
     assert_eq!(e.doc().blocks[0].label, "");
 }
 
+/// In a remark or the chat, `@Eq. 55` refers to the paper's equation 55
+/// (another document's, by its label, hidden or not); its own text gets
+/// no label.
+#[test]
+fn references_by_number_to_the_paper() {
+    let mut e = Editor::default();
+    e.set_outside_numbers(vec![
+        ("sem-number-7".into(), "equation".into(), "55".into()),
+        ("lem:a".into(), "lemma".into(), "3.2".into()),
+        ("eq:x".into(), "equation".into(), "56".into()),
+    ]);
+    e.insert_text("By @Eq. 55, and @Lem 3.2. Not @Eq. 57 though");
+    assert_eq!(
+        texts(&e),
+        ["By @{sem-number-7}, and @{lem:a}. Not @{Eq. 57} though"]
+    );
+    e.doc().check_invariants().unwrap();
+}
+
 /// Following a reference goes to the labelled block (into an environment's
 /// body); Alt+← comes back.
 #[test]

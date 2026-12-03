@@ -154,6 +154,10 @@ pub struct Editor {
     /// Every numbered block's number as last rendered ("3", "2.1"), for
     /// references by number (`@Eq. 26`); set by the widget.
     numbers: HashMap<NodeId, String>,
+    /// Another document's numbered blocks (the paper's, in a remark or the
+    /// chat): label, kind (`equation`, `lemma`), number. See
+    /// [`Self::outside_numbered`].
+    outside_numbers: Vec<(String, String, String)>,
     /// The variants offered for a symbol just typed or changed, in their
     /// order then (kept while nothing else is edited).
     variant: Option<Variant>,
@@ -353,6 +357,7 @@ impl Editor {
             anchor: None,
             label_start: None,
             numbers: HashMap::new(),
+            outside_numbers: vec![],
             variant: None,
         }
     }
@@ -372,6 +377,25 @@ impl Editor {
         });
         let block = found.next()?;
         found.next().is_none().then_some(block.id)
+    }
+
+    /// The numbered blocks of another document references may point to
+    /// (label, kind, number as rendered: "3.2").
+    pub fn set_outside_numbers(&mut self, numbers: Vec<(String, String, String)>) {
+        self.outside_numbers = numbers;
+    }
+
+    /// The label of the one block of the other document (see
+    /// [`Self::set_outside_numbers`]) of the kind and number typed (`Eq.
+    /// 55`); `None` if none or several.
+    pub fn outside_numbered(&self, typed: &str) -> Option<&str> {
+        let (kind, number) = typed.split_once(' ')?;
+        let mut found = self
+            .outside_numbers
+            .iter()
+            .filter(|(_, k, n)| crate::kind_matches(k, kind) && n == number);
+        let (label, _, _) = found.next()?;
+        found.next().is_none().then_some(label.as_str())
     }
 
     /// Refuse (or allow again) every change of the document; the caret

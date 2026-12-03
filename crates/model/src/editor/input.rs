@@ -151,8 +151,15 @@ impl Editor {
         if let Some((_, label)) = self.ref_before() {
             let bare = label.trim_end_matches(['.', ':']);
             let is_label = self.doc.labels().iter().any(|(l, _)| *l == bare);
-            let kind_space =
-                c == ' ' && !label.contains(' ') && !is_label && self.doc.is_ref_kind(&label);
+            let paper_kind = || {
+                self.outside_numbers
+                    .iter()
+                    .any(|(_, kind, _)| crate::kind_matches(kind, &label))
+            };
+            let kind_space = c == ' '
+                && !label.contains(' ')
+                && !is_label
+                && (self.doc.is_ref_kind(&label) || paper_kind());
             if is_label_char(c) || kind_space {
                 return self.ref_char(c);
             }
@@ -624,6 +631,11 @@ impl Editor {
             // `Eq. 26.`: the full stop goes back to the text.
             let trailing = trailing.to_string();
             return self.complete_ref_to(block) && self.text_after_ref(&trailing);
+        }
+        // The paper's block, from a remark or the chat.
+        if let Some(label) = self.outside_numbered(bare).map(str::to_string) {
+            let trailing = trailing.to_string();
+            return self.complete_ref(&label) && self.text_after_ref(&trailing);
         }
         self.word = None;
         if !bare.is_empty() && trailing.is_empty() {
