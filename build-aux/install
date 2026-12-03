@@ -1,0 +1,10 @@
+#!/bin/sh
+# Build the release binary incrementally in the SDK (target/sdk keeps
+# compiled dependencies between runs), then let flatpak-builder package
+# and install it. The manifest only copies the binary and data files in.
+set -e
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+build-aux/sdk cargo build --release --bin semantic-editor
+flatpak-builder --user --install --force-clean --disable-cache build-dir \
+    build-aux/io.github.molnarandris.SemanticEditor.Devel.json

@@ -160,8 +160,7 @@ git clone https://github.com/molnarandris/semantic-editor.git
 cd semantic-editor
 
 # build, install and run
-flatpak-builder --user --install --force-clean build-dir \
-    build-aux/io.github.molnarandris.SemanticEditor.Devel.json
+build-aux/install
 flatpak run io.github.molnarandris.SemanticEditor.Devel
 
 # tests and lints, inside the SDK

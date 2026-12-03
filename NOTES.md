@@ -14,7 +14,9 @@ commit messages say what changed and why).
   `build-aux/io.github.molnarandris.SemanticEditor.Devel.json`.
 - Flatpak only, no distribution `-devel` packages. CLI work runs inside the SDK:
   `build-aux/sdk cargo test|clippy|run` (target dir `target/sdk`). Install with
-  `flatpak-builder --user --install --force-clean build-dir build-aux/*.Devel.json`.
+  `build-aux/install`: it builds the release binary incrementally in `target/sdk`,
+  and the manifest only copies that binary and the data files in. (Building inside
+  flatpak-builder started from an empty folder every time: several minutes.)
 - GNOME Builder's play button ignores `build-commands` and runs its own `cargo build`
   in a sandbox where `~/.cargo` is an empty tmpfs, hence `CARGO_HOME=target/cargo-home`
   in the manifest env. Cargo needs every crate of `Cargo.lock` cached or it goes to
