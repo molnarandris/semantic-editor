@@ -2474,6 +2474,88 @@ fn selection_across_blocks_in_a_proof() {
     );
 }
 
+/// Across blocks in a proof, over a display formula, the selection stops
+/// where the caret stops: the paragraphs at the ends are cut there (an
+/// inline formula at a cut whole), the formula between whole. Backspace
+/// joins what is left; copying takes the cut paragraphs.
+#[test]
+fn selection_across_blocks_stops_at_the_caret() {
+    let mut d = Document::empty();
+    let t = d.text("one two");
+    let one = d.paragraph(vec![t]);
+    let y = d.ident("y");
+    let disp = d.display(vec![y]);
+    let (t1, x, t2) = (d.text("three "), d.ident("x"), d.text(" four"));
+    let m = d.math(vec![x]);
+    let three = d.paragraph(vec![t1, m, t2]);
+    let proof = d.env("proof", vec![one, disp, three]);
+    let env = proof.id;
+    d.blocks = vec![proof];
+    let mut e = Editor::new(d);
+    let body = |e: &Editor| e.doc().blocks[0].kind.body().unwrap().clone();
+    let at = |e: &Editor, k: usize, path: Vec<Step>, offset: usize| CursorPath {
+        block: body(e)[k].id,
+        path,
+        offset,
+    };
+    let select = |e: &mut Editor, from: CursorPath, to: CursorPath| {
+        e.set_caret(to);
+        e.set_anchor(from);
+    };
+    // "one |two", $y$, "thr|ee $x$ four".
+    let (from, to) = (at(&e, 0, vec![Step::Index(0)], 4), at(&e, 2, vec![Step::Index(0)], 3));
+    select(&mut e, from.clone(), to.clone());
+    assert_eq!(
+        e.selection(),
+        Some(SelRange::Across {
+            parent: Some(env),
+            start: 0,
+            end: 3,
+            from: Some((0, 4)),
+            to: Some((0, 3)),
+        })
+    );
+    assert_eq!(e.selected_blocks(), None);
+    assert_eq!(e.selection_bounds(), Some((from.clone(), to.clone())));
+    // Upwards: the same range.
+    select(&mut e, to.clone(), from.clone());
+    assert_eq!(e.selection_bounds(), Some((from.clone(), to.clone())));
+    let Some(Fragment::Blocks(copied)) = e.selection_fragment() else {
+        panic!("blocks")
+    };
+    assert_eq!(
+        copied.iter().map(block_text).collect::<Vec<_>>(),
+        ["two".to_string(), block_text(&body(&e)[1]), "thr".to_string()]
+    );
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["#proof[one ee $ four]"]);
+    assert_eq!(e.caret(), &from);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(texts(&e), [format!("#proof[one two|{}|three $ four]", block_text(&body(&e)[1]))]);
+    // The end inside the inline formula: it goes whole.
+    let to = at(&e, 2, vec![Step::Index(1), Step::Index(0)], 0);
+    let from = at(&e, 0, vec![Step::Index(0)], 3);
+    select(&mut e, from, to);
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["#proof[one four]"]);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    // From a paragraph's start: it goes whole, the last keeps its rest.
+    let (from, to) = (e.doc().start_of(&body(&e)[0]), at(&e, 2, vec![Step::Index(0)], 6));
+    select(&mut e, from, to);
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["#proof[$ four]"]);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    // To a paragraph's end: the first keeps its start, the rest goes.
+    let (from, to) = (at(&e, 0, vec![Step::Index(0)], 3), e.doc().end_of(&body(&e)[2]));
+    select(&mut e, from, to);
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["#proof[one]"]);
+    e.doc().check_invariants().unwrap();
+}
+
 /// Range selections: Backspace deletes them, typing replaces them, Esc
 /// cancels them; one undo step brings the text back.
 #[test]
@@ -2528,7 +2610,7 @@ fn range_selections() {
     e.doc().check_invariants().unwrap();
     assert!(e.undo());
     assert_eq!(texts(&e), ["ab $ cd"]);
-    // Across blocks: whole blocks.
+    // Across blocks: from where the caret stops ("t|wo") to the end.
     let mut e = Editor::default();
     e.insert_text("one");
     e.enter();
@@ -2541,16 +2623,18 @@ fn range_selections() {
             e.move_left();
         }
     });
-    assert!(matches!(
+    assert_eq!(
         e.selection(),
-        Some(SelRange::Blocks {
+        Some(SelRange::Across {
             parent: None,
             start: 1,
-            end: 3
+            end: 3,
+            from: Some((0, 1)),
+            to: None,
         })
-    ));
+    );
     e.backspace();
-    assert_eq!(texts(&e), ["one"]);
+    assert_eq!(texts(&e), ["one", "t"]);
     // Math nodes: `/` typed over them wraps them.
     let mut e = empty_display();
     e.insert_text("a+b");

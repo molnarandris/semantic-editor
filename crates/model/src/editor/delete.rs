@@ -68,7 +68,131 @@ impl Editor {
                 end,
             } => self.delete_inlines(block, owner, &prefix, start, end),
             SelRange::Blocks { parent, start, end } => self.delete_blocks(parent, start, end),
+            SelRange::Across {
+                parent,
+                start,
+                end,
+                from,
+                to,
+            } => self.delete_across(parent, start, end, from, to).is_some(),
         }
+    }
+
+    /// Delete an [`SelRange::Across`] range: the first block keeps what is
+    /// before `from` and takes what is after `to` in the last (joined as
+    /// Backspace joins paragraphs); the blocks between go. A whole first
+    /// block goes; the last then keeps what is after `to`. One undo step;
+    /// the caret where the range started.
+    fn delete_across(
+        &mut self,
+        parent: Option<NodeId>,
+        start: usize,
+        end: usize,
+        from: Option<(usize, usize)>,
+        to: Option<(usize, usize)>,
+    ) -> Option<()> {
+        let blocks = self.doc.siblings(parent)?;
+        let (a, b) = (blocks.get(start)?, blocks.get(end - 1)?);
+        let seq = match parent {
+            None => Seq::Blocks,
+            Some(env) => Seq::Body(env),
+        };
+        // Where the range starts in the first block (a formula: the end of
+        // the text before it), and where it ends in the last.
+        let first = from.and_then(|p| self.inline_point(a, p, true));
+        let last = to.and_then(|p| self.inline_point(b, p, false));
+        let mut ops = vec![];
+        let after = match (first, last) {
+            (Some(first), last) => {
+                let Some(Step::Index(i)) = first.path.first() else {
+                    return None;
+                };
+                let (i, c) = (*i, first.offset);
+                let list = a.kind.inlines()?;
+                let head: String = text_of(&list[i]).chars().take(c).collect();
+                // What the first block takes from the last: its inlines
+                // after `to` (moved, ids and all), the text at `to` cut.
+                let (tail, moved) = match &last {
+                    Some(l) => {
+                        let Some(Step::Index(j)) = l.path.first() else {
+                            return None;
+                        };
+                        let rest = &b.kind.inlines()?[*j..];
+                        let t: String = text_of(&rest[0]).chars().skip(l.offset).collect();
+                        (t, rest[1..].to_vec())
+                    }
+                    None => (String::new(), vec![]),
+                };
+                ops.push(Op::Delete {
+                    seq: seq.clone(),
+                    index: start + 1,
+                    count: end - start - 1,
+                });
+                if i + 1 < list.len() {
+                    ops.push(Op::Delete {
+                        seq: Seq::Inlines(a.id),
+                        index: i + 1,
+                        count: list.len() - i - 1,
+                    });
+                }
+                let len = text_of(&list[i]).chars().count();
+                if c < len {
+                    ops.push(Op::Delete {
+                        seq: Seq::Text(list[i].id),
+                        index: c,
+                        count: len - c,
+                    });
+                }
+                let joined = joined_tail(&head, &tail, i == 0);
+                if !joined.is_empty() {
+                    ops.push(Op::Insert {
+                        seq: Seq::Text(list[i].id),
+                        index: c,
+                        items: Items::Text(joined),
+                    });
+                }
+                if !moved.is_empty() {
+                    ops.push(Op::Insert {
+                        seq: Seq::Inlines(a.id),
+                        index: i + 1,
+                        items: Items::Inlines(moved),
+                    });
+                }
+                first
+            }
+            (None, Some(last)) => {
+                let Some(Step::Index(j)) = last.path.first() else {
+                    return None;
+                };
+                let list = b.kind.inlines()?;
+                let text = text_of(&list[*j]);
+                // The rest starts the block: without a space before it.
+                let rest: String = text.chars().skip(last.offset).collect();
+                let spaces = rest.chars().count() - joined_tail("", &rest, true).chars().count();
+                ops.push(Op::Delete {
+                    seq: seq.clone(),
+                    index: start,
+                    count: end - start - 1,
+                });
+                if *j > 0 {
+                    ops.push(Op::Delete {
+                        seq: Seq::Inlines(b.id),
+                        index: 0,
+                        count: *j,
+                    });
+                }
+                if last.offset + spaces > 0 {
+                    ops.push(Op::Delete {
+                        seq: Seq::Text(list[*j].id),
+                        index: 0,
+                        count: last.offset + spaces,
+                    });
+                }
+                cursor(b.id, vec![Step::Index(0)], 0)
+            }
+            (None, None) => return self.delete_blocks(parent, start, end).then_some(()),
+        };
+        self.commit(ops, after, Last::Other).then_some(())
     }
 
     /// Delete from (inline, char) `start` to `end` of the inline list owned

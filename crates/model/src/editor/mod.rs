@@ -863,7 +863,7 @@ impl Editor {
         let empty = match &range {
             SelRange::Text { start, end, .. } | SelRange::Row { start, end, .. } => start == end,
             SelRange::Inlines { start, end, .. } => start == end,
-            SelRange::Blocks { .. } => false,
+            SelRange::Blocks { .. } | SelRange::Across { .. } => false,
         };
         (!empty).then_some(range)
     }
@@ -923,8 +923,48 @@ impl Editor {
                     at(block, [&prefix[..], &[Step::Index(j)]].concat(), c2),
                 ))
             }
+            SelRange::Across {
+                parent,
+                start,
+                end,
+                from,
+                to,
+            } => {
+                let blocks = self.doc.siblings(parent)?;
+                let (a, b) = (blocks.get(start)?, blocks.get(end.checked_sub(1)?)?);
+                let first = match from {
+                    Some(point) => self.inline_point(a, point, true)?,
+                    None => self.doc.start_of(a),
+                };
+                let last = match to {
+                    Some(point) => self.inline_point(b, point, false)?,
+                    None => self.doc.end_of(b),
+                };
+                Some((first, last))
+            }
             SelRange::Blocks { .. } => None,
         }
+    }
+
+    /// The caret position at (inline, char) `point` of `block`'s own
+    /// inlines; a `first` end at a formula or call is the end of the text
+    /// before it.
+    fn inline_point(&self, block: &BlockNode, point: (usize, usize), first: bool) -> Option<CursorPath> {
+        let (i, c) = point;
+        let list = block.kind.inlines()?;
+        let (i, c) = match &list.get(i)?.kind {
+            Inline::Text(_) => (i, c),
+            _ if first => {
+                let k = i.checked_sub(1)?;
+                (k, text_of(&list[k]).chars().count())
+            }
+            _ => return None,
+        };
+        Some(CursorPath {
+            block: block.id,
+            path: vec![Step::Index(i)],
+            offset: c,
+        })
     }
 
     /// Add a remark about the selection: a range from its first to its last
@@ -1132,22 +1172,38 @@ impl Editor {
                 let b = self.doc.block(block)?;
                 let first = [&prefix[..], &[Step::Index(0)]].concat();
                 let list = self.doc.inline_at(b, &first)?.inlines;
-                let mut d = Document::empty();
-                let mut out = vec![];
-                for (k, inline) in list.iter().enumerate().take(j + 1).skip(i) {
-                    match &inline.kind {
-                        Inline::Text(t) => {
-                            let from = if k == i { c } else { 0 };
-                            let to = if k == j { c2 } else { t.chars().count() };
-                            out.push(d.text(&chars(t, from, to)));
-                        }
-                        _ => out.push(inline.clone()),
-                    }
-                }
-                Fragment::Inlines(out)
+                Fragment::Inlines(slice_inlines(list, (i, c), (j, c2)))
             }
             SelRange::Blocks { parent, start, end } => {
                 Fragment::Blocks(self.doc.siblings(parent)?.get(start..end)?.to_vec())
+            }
+            SelRange::Across {
+                parent,
+                start,
+                end,
+                from,
+                to,
+            } => {
+                let mut blocks = self.doc.siblings(parent)?.get(start..end)?.to_vec();
+                let n = blocks.len();
+                for (k, point, first) in [(0, from, true), (n - 1, to, false)] {
+                    let Some(point) = point else { continue };
+                    let list = blocks[k].kind.inlines_mut()?;
+                    let all = (list.len() - 1, text_of(list.last()?).chars().count());
+                    *list = match first {
+                        true => slice_inlines(list, point, all),
+                        false => slice_inlines(list, (0, 0), point),
+                    };
+                    // Cut at a formula: still a text at each end.
+                    let mut d = Document::empty();
+                    if !matches!(list.first()?.kind, Inline::Text(_)) {
+                        list.insert(0, d.text(""));
+                    }
+                    if !matches!(list.last()?.kind, Inline::Text(_)) {
+                        list.push(d.text(""));
+                    }
+                }
+                Fragment::Blocks(blocks)
             }
         })
     }
@@ -1736,6 +1792,26 @@ fn text_of(inline: &InlineNode) -> &str {
         Inline::Text(s) | Inline::Raw(s) | Inline::Code(s) => s,
         Inline::Math(_) | Inline::Call { .. } | Inline::Ref(_) => "",
     }
+}
+
+/// Copies of `list`'s inlines from (inline, char) `start` to `end`: the
+/// texts at the ends cut, new texts; formulas and calls whole.
+fn slice_inlines(list: &[InlineNode], start: (usize, usize), end: (usize, usize)) -> Vec<InlineNode> {
+    let ((i, c), (j, c2)) = (start, end);
+    let chars = |s: &str, a: usize, b: usize| -> String { s.chars().skip(a).take(b - a).collect() };
+    let mut d = Document::empty();
+    let mut out = vec![];
+    for (k, inline) in list.iter().enumerate().take(j + 1).skip(i) {
+        match &inline.kind {
+            Inline::Text(t) => {
+                let from = if k == i { c } else { 0 };
+                let to = if k == j { c2 } else { t.chars().count() };
+                out.push(d.text(&chars(t, from, to)));
+            }
+            _ => out.push(inline.clone()),
+        }
+    }
+    out
 }
 
 /// A non-breaking space (`~` in Typst).

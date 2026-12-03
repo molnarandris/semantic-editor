@@ -20,6 +20,17 @@ pub enum SelRange {
         start: usize,
         end: usize,
     },
+    /// Blocks `start..end` of one block list, as `Blocks`, but stopping
+    /// where the caret stops: the first block from (inline, char) `from`
+    /// on, the last up to `to` (`None`: that block whole). Only a paragraph
+    /// or heading an end is in is cut, and at least one is.
+    Across {
+        parent: Option<NodeId>,
+        start: usize,
+        end: usize,
+        from: Option<(usize, usize)>,
+        to: Option<(usize, usize)>,
+    },
     /// Chars `start..end` of one text inline or raw block at `path`.
     Text {
         block: NodeId,
@@ -79,7 +90,7 @@ impl Selection {
             return None;
         }
         if a.block != h.block {
-            return common_blocks(doc, a.block, h.block);
+            return common_blocks(doc, a, h);
         }
         let block_id = a.block;
         let block = doc.block(block_id)?;
@@ -172,10 +183,12 @@ impl Selection {
     }
 }
 
-/// The whole blocks from block `a` to block `b`: in the innermost block
+/// The blocks from cursor `a`'s to cursor `b`'s: in the innermost block
 /// list holding both (a proof's body when both are in the proof), each
-/// end's block or the block it is nested in.
-fn common_blocks(doc: &Document, a: NodeId, b: NodeId) -> Option<SelRange> {
+/// end's block or the block it is nested in. An end in a paragraph or
+/// heading of that list stops at the cursor (`Across`); whole blocks if
+/// neither does.
+fn common_blocks(doc: &Document, a: &CursorPath, b: &CursorPath) -> Option<SelRange> {
     // Where a block and each block it is nested in sit, innermost first.
     let places = |id: NodeId| {
         let mut out = vec![doc.place(id)?];
@@ -184,14 +197,51 @@ fn common_blocks(doc: &Document, a: NodeId, b: NodeId) -> Option<SelRange> {
         }
         Some(out)
     };
-    let (pa, pb) = (places(a)?, places(b)?);
-    pa.iter().find_map(|x| {
-        let y = pb.iter().find(|y| y.parent == x.parent)?;
-        Some(SelRange::Blocks {
-            parent: x.parent,
-            start: x.index.min(y.index),
-            end: x.index.max(y.index) + 1,
-        })
+    let (pa, pb) = (places(a.block)?, places(b.block)?);
+    let (ia, ib, parent) = pa.iter().enumerate().find_map(|(ia, x)| {
+        let ib = pb.iter().position(|y| y.parent == x.parent)?;
+        Some((ia, ib, x.parent))
+    })?;
+    let (xa, xb) = (pa[ia].index, pb[ib].index);
+    // The cursor's own block is in the list: where in its inlines.
+    let cut = |c: &CursorPath, own: bool, first: bool| {
+        if !own || xa == xb {
+            return None;
+        }
+        let inlines = doc.block(c.block)?.kind.inlines()?;
+        let Some(Step::Index(i)) = c.path.first() else {
+            return None;
+        };
+        let text = |k: usize| match &inlines.get(k)?.kind {
+            Inline::Text(t) => Some(t.chars().count()),
+            _ => None,
+        };
+        let at = match (c.path.len(), text(*i)) {
+            (1, Some(_)) => (*i, c.offset),
+            _ if first => (*i, 0),
+            _ => (*i + 1, 0),
+        };
+        // From the very start or to the very end: the block whole.
+        let last = inlines.len().checked_sub(1)?;
+        let whole = if first {
+            at == (0, 0)
+        } else {
+            at == (last, text(last)?)
+        };
+        (!whole).then_some(at)
+    };
+    let (ca, cb) = (cut(a, ia == 0, xa < xb), cut(b, ib == 0, xb < xa));
+    let (start, end) = (xa.min(xb), xa.max(xb) + 1);
+    let (from, to) = if xa < xb { (ca, cb) } else { (cb, ca) };
+    Some(match (from, to) {
+        (None, None) => SelRange::Blocks { parent, start, end },
+        _ => SelRange::Across {
+            parent,
+            start,
+            end,
+            from,
+            to,
+        },
     })
 }
 

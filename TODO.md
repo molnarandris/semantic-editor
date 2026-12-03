@@ -94,6 +94,10 @@ From the user's list of 2026-11-15, one group at a time:
     timings logged (tooltip and `chat-timings.jsonl`), waiting for the user's
     questions to read them; Claude Code's own start is only 1–2 s. MCP (and
     HTTP vs D-Bus) left open until the user has weighed it.
+20. "When I navigate down in an environment, and step over an equation, I don't
+    want to select the whole paragraph below it, only until the caret stops":
+    selections across blocks stop at the caret in the paragraphs at the ends;
+    done, awaiting the user's test.
 
 Then the planned features:
 
@@ -112,9 +116,8 @@ Then the planned features:
 - Remark cards between the paragraphs instead of the sidebar (user, maybe later).
 - Branches (parallel versions), saving a copy without history.
 - Footnote texts listed at the end, the paragraph showing only the number.
-- Tables (2D arguments); `lr` around a selection; precise
-  cross-paragraph selections, so parts of equations can be copied (`$ … $` closed
-  around them); Ctrl+B/I on a selection.
+- Tables (2D arguments); `lr` around a selection; parts of equations copied in a
+  cross-paragraph selection (`$ … $` closed around them); Ctrl+B/I on a selection.
 - Editing a call's arguments after typing them; functions from packages.
 - Explicit item numbers and wide lists on import; numbered references to raw
   environments (custom figure kinds); files named by an included `.typ` or paths

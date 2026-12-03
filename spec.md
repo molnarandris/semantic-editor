@@ -160,9 +160,12 @@ structure as soon as it is unambiguous.
   Enter, Tab or a space takes it. A block
   without a label gets one then (`eq-ID`, `sec-ID`, `lemma-ID`, a suffix if taken).
   Ctrl+click follows it, Alt+← goes back. Jumps land a third down the view.
-- **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces (whole
-  blocks across blocks, within the innermost environment both ends are in: inside
-  a proof, over a display formula, only those blocks of the proof). Copy writes Typst as the export does; paste reads Typst.
+- **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces. Across
+  blocks it stays within the innermost environment both ends are in (inside a
+  proof, over a display formula, only those blocks of the proof) and stops where the
+  caret stops in a paragraph or heading at an end (an inline formula there whole);
+  the blocks between, and an end's block nested deeper, are whole. Deleting it joins
+  what is left of the first and last paragraph. Copy writes Typst as the export does; paste reads Typst.
   A whole inline formula (`$…$`) pasted into a formula goes in without its dollars.
 
 ## Files
