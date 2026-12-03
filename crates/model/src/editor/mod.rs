@@ -949,7 +949,12 @@ impl Editor {
     /// The caret position at (inline, char) `point` of `block`'s own
     /// inlines; a `first` end at a formula or call is the end of the text
     /// before it.
-    fn inline_point(&self, block: &BlockNode, point: (usize, usize), first: bool) -> Option<CursorPath> {
+    fn inline_point(
+        &self,
+        block: &BlockNode,
+        point: (usize, usize),
+        first: bool,
+    ) -> Option<CursorPath> {
         let (i, c) = point;
         let list = block.kind.inlines()?;
         let (i, c) = match &list.get(i)?.kind {
@@ -1796,7 +1801,11 @@ fn text_of(inline: &InlineNode) -> &str {
 
 /// Copies of `list`'s inlines from (inline, char) `start` to `end`: the
 /// texts at the ends cut, new texts; formulas and calls whole.
-fn slice_inlines(list: &[InlineNode], start: (usize, usize), end: (usize, usize)) -> Vec<InlineNode> {
+fn slice_inlines(
+    list: &[InlineNode],
+    start: (usize, usize),
+    end: (usize, usize),
+) -> Vec<InlineNode> {
     let ((i, c), (j, c2)) = (start, end);
     let chars = |s: &str, a: usize, b: usize| -> String { s.chars().skip(a).take(b - a).collect() };
     let mut d = Document::empty();

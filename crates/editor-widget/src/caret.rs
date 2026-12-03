@@ -1245,7 +1245,6 @@ mod tests {
         e.insert_text(text);
     }
 
-
     /// A `*` script on brackets (written `attach(..., t: *)`) has a box:
     /// the caret goes after it and the formula's frame covers it.
     #[test]

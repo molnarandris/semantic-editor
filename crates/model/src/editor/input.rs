@@ -101,10 +101,8 @@ impl Editor {
         if let Some((_, label)) = self.ref_before() {
             let bare = label.trim_end_matches(['.', ':']);
             let is_label = self.doc.labels().iter().any(|(l, _)| *l == bare);
-            let kind_space = c == ' '
-                && !label.contains(' ')
-                && !is_label
-                && self.doc.is_ref_kind(&label);
+            let kind_space =
+                c == ' ' && !label.contains(' ') && !is_label && self.doc.is_ref_kind(&label);
             if is_label_char(c) || kind_space {
                 return self.ref_char(c);
             }

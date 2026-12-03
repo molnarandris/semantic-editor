@@ -2503,7 +2503,10 @@ fn selection_across_blocks_stops_at_the_caret() {
         e.set_anchor(from);
     };
     // "one |two", $y$, "thr|ee $x$ four".
-    let (from, to) = (at(&e, 0, vec![Step::Index(0)], 4), at(&e, 2, vec![Step::Index(0)], 3));
+    let (from, to) = (
+        at(&e, 0, vec![Step::Index(0)], 4),
+        at(&e, 2, vec![Step::Index(0)], 3),
+    );
     select(&mut e, from.clone(), to.clone());
     assert_eq!(
         e.selection(),
@@ -2525,14 +2528,24 @@ fn selection_across_blocks_stops_at_the_caret() {
     };
     assert_eq!(
         copied.iter().map(block_text).collect::<Vec<_>>(),
-        ["two".to_string(), block_text(&body(&e)[1]), "thr".to_string()]
+        [
+            "two".to_string(),
+            block_text(&body(&e)[1]),
+            "thr".to_string()
+        ]
     );
     assert!(e.backspace());
     assert_eq!(texts(&e), ["#proof[one ee $ four]"]);
     assert_eq!(e.caret(), &from);
     e.doc().check_invariants().unwrap();
     assert!(e.undo());
-    assert_eq!(texts(&e), [format!("#proof[one two|{}|three $ four]", block_text(&body(&e)[1]))]);
+    assert_eq!(
+        texts(&e),
+        [format!(
+            "#proof[one two|{}|three $ four]",
+            block_text(&body(&e)[1])
+        )]
+    );
     // The end inside the inline formula: it goes whole.
     let to = at(&e, 2, vec![Step::Index(1), Step::Index(0)], 0);
     let from = at(&e, 0, vec![Step::Index(0)], 3);
@@ -2542,14 +2555,20 @@ fn selection_across_blocks_stops_at_the_caret() {
     e.doc().check_invariants().unwrap();
     assert!(e.undo());
     // From a paragraph's start: it goes whole, the last keeps its rest.
-    let (from, to) = (e.doc().start_of(&body(&e)[0]), at(&e, 2, vec![Step::Index(0)], 6));
+    let (from, to) = (
+        e.doc().start_of(&body(&e)[0]),
+        at(&e, 2, vec![Step::Index(0)], 6),
+    );
     select(&mut e, from, to);
     assert!(e.backspace());
     assert_eq!(texts(&e), ["#proof[$ four]"]);
     e.doc().check_invariants().unwrap();
     assert!(e.undo());
     // To a paragraph's end: the first keeps its start, the rest goes.
-    let (from, to) = (at(&e, 0, vec![Step::Index(0)], 3), e.doc().end_of(&body(&e)[2]));
+    let (from, to) = (
+        at(&e, 0, vec![Step::Index(0)], 3),
+        e.doc().end_of(&body(&e)[2]),
+    );
     select(&mut e, from, to);
     assert!(e.backspace());
     assert_eq!(texts(&e), ["#proof[one]"]);
