@@ -59,7 +59,8 @@ and their own file formats. This editor tries to give you both:
   login (no API key). Claude reads the paper and can look things up on the web. It
   can propose remarks, changes to blocks, new blocks, the header or `refs.bib`, and one edit
   repeated across the whole paper. Nothing changes until you press *Apply*, and every
-  change can be undone.
+  change can be undone. A PDF can be attached to a question (the paper marked up by
+  hand on a tablet): Claude reads the marks and proposes each correction.
 - **MCP:** Claude Code reads the paper open in the editor and proposes remarks and
   changes through tools, each compiled before it shows as a card: the app's chat does,
   and so can Claude Code in a terminal (its cards show in the window's chat, "From

@@ -32,6 +32,18 @@ pub struct Message {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<Quote>,
+    /// A PDF attached to a question (a marked-up print of the paper): its
+    /// copy in [`attachments_dir`], which Claude reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<String>,
+}
+
+/// Where attached files are copied for Claude to read: the app's cache,
+/// the same path inside the Flatpak and on the host, where Claude runs.
+pub fn attachments_dir() -> std::path::PathBuf {
+    gtk::glib::user_cache_dir()
+        .join("semantic-editor")
+        .join("attachments")
 }
 
 /// A conversation as `chat.json` in the `.sem` file; `None` if empty.
@@ -577,6 +589,13 @@ fn push_message(out: &mut String, m: &Message) {
         Author::Claude => "You",
     };
     out.push_str(&format!("<message from=\"{who}\">\n"));
+    if let Some(path) = &m.attachment {
+        out.push_str(&format!(
+            "Attached: a PDF, {path} (read it with the Read tool, at most 20 pages at a \
+             time). If it is the paper marked up by hand, read every mark and propose \
+             each correction with the tools; list the marks you cannot read.\n\n"
+        ));
+    }
     if let Some(q) = &m.quote {
         out.push_str(&format!(
             "About this selection ({}):\n<selection>\n{}\n</selection>\n\n",
@@ -617,6 +636,9 @@ pub fn command(in_flatpak: bool, window: u64) -> Vec<String> {
     let mcp = serde_json::json!({ "mcpServers": { "paper": helper } }).to_string();
     let mut allowed = vec!["WebSearch".to_string(), "WebFetch".into()];
     allowed.extend(crate::window::tools::allowed("paper"));
+    // Files attached to a question, and nothing else on the disk.
+    let attachments = attachments_dir().to_string_lossy().into_owned();
+    allowed.push(format!("Read(/{attachments}/**)"));
     let allowed = allowed.join(",");
     let claude = [
         "claude",
@@ -625,9 +647,12 @@ pub fn command(in_flatpak: bool, window: u64) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        // The web only: cited papers, BibTeX entries. Nothing on the disk.
+        // The web (cited papers, BibTeX entries) and Read, allowed only
+        // for the attachments.
         "--tools",
-        "WebSearch,WebFetch",
+        "WebSearch,WebFetch,Read",
+        "--add-dir",
+        attachments.as_str(),
         "--allowedTools",
         allowed.as_str(),
         "--mcp-config",
@@ -968,6 +993,7 @@ mod tests {
             author: Author::User,
             text: text.into(),
             quote,
+            attachment: None,
         }
     }
 
@@ -1039,6 +1065,7 @@ mod tests {
             author: Author::Claude,
             text: "Because.".into(),
             quote: None,
+            attachment: None,
         };
         let earlier = [user("Why?", Some(quote)), answer];
         let second = prompt(&earlier, &user("Sure?", None));
@@ -1072,9 +1099,13 @@ mod tests {
         );
         assert_eq!(local[3], "claude");
         let tools = local.iter().position(|a| a == "--tools").unwrap();
-        assert_eq!(local[tools + 1], "WebSearch,WebFetch", "the web only");
+        assert_eq!(local[tools + 1], "WebSearch,WebFetch,Read");
         let allowed = local.iter().position(|a| a == "--allowedTools").unwrap();
         assert!(local[allowed + 1].starts_with("WebSearch,WebFetch,mcp__paper__read_paper,"));
+        // Read: only the attachments (an absolute path: `//…`).
+        let dir = attachments_dir().to_string_lossy().into_owned();
+        assert!(local[allowed + 1].ends_with(&format!(",Read(/{dir}/**)")));
+        assert!(dir.starts_with('/'));
     }
 
     /// A conversation is saved as `chat.json` and reads back the same; an
@@ -1093,6 +1124,7 @@ mod tests {
                 author: Author::Claude,
                 text: "Because.".into(),
                 quote: None,
+                attachment: None,
             },
         ];
         let json = to_json(&messages).unwrap();

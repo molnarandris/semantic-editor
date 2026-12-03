@@ -133,6 +133,11 @@ pub struct ChatPane {
     /// What the next question is about, above the input box: the paper's
     /// render of it, or its Typst before that is rendered.
     quote_box: gtk::Box,
+    /// The PDF attached to the next question (its copy, see
+    /// `chat::attachments_dir`), shown above the input with its name.
+    attachment: RefCell<Option<String>>,
+    attach_box: gtk::Box,
+    attach_label: gtk::Label,
     quote_picture: gtk::Picture,
     quote_label: gtk::Label,
     status: gtk::Label,
@@ -257,6 +262,34 @@ impl ChatPane {
             .build();
         quote_box.append(&quote_scroller);
         quote_box.append(&quote_close);
+        // The PDF attached, above the input.
+        let attach_label = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .css_classes(["caption"])
+            .build();
+        let attach_close = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text("Do Not Attach It")
+            .css_classes(["flat", "circular"])
+            .build();
+        let attach_box = gtk::Box::builder()
+            .spacing(4)
+            .css_classes(["remark-card"])
+            .margin_start(12)
+            .margin_end(12)
+            .visible(false)
+            .build();
+        attach_box.append(&gtk::Image::from_icon_name("mail-attachment-symbolic"));
+        attach_box.append(&attach_label);
+        attach_box.append(&attach_close);
+        let attach = gtk::Button::builder()
+            .icon_name("mail-attachment-symbolic")
+            .tooltip_text("Attach a PDF (e.g. the Paper Marked Up by Hand)")
+            .valign(gtk::Align::End)
+            .css_classes(["flat", "circular"])
+            .build();
         // As tall as its text (a fitted editor does not scroll): a long
         // question leaves less room for the conversation.
         let input = SemEditor::new();
@@ -284,6 +317,7 @@ impl ChatPane {
             .margin_start(12)
             .margin_end(12)
             .build();
+        row.append(&attach);
         row.append(&input_card);
         row.append(&send);
         let status = gtk::Label::builder()
@@ -314,6 +348,7 @@ impl ChatPane {
         widget.append(&top);
         widget.append(&scroller);
         widget.append(&quote_box);
+        widget.append(&attach_box);
         widget.append(&row);
         widget.append(&bottom);
 
@@ -326,6 +361,9 @@ impl ChatPane {
             scroller,
             empty,
             quote_box,
+            attachment: RefCell::default(),
+            attach_box,
+            attach_label,
             quote_picture,
             quote_label,
             status,
@@ -374,6 +412,18 @@ impl ChatPane {
         // The paper's header and labels come with `refresh_input`.
         this.set_input("");
         let weak = Rc::downgrade(&this);
+        attach_close.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.set_attachment(None);
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        attach.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                glib::spawn_future_local(async move { this.choose_attachment().await });
+            }
+        });
+        let weak = Rc::downgrade(&this);
         quote_close.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.set_quote(None, None);
@@ -408,6 +458,7 @@ impl ChatPane {
             author: Author::Claude,
             text: format!("From Claude Code:\n{markup}"),
             quote: None,
+            attachment: None,
         };
         self.empty.set_visible(false);
         self.append(&m, None);
@@ -647,19 +698,25 @@ impl ChatPane {
         }
         self.fixes.set(0);
         self.unfixed.replace(None);
-        let text = self.input_text().trim().to_string();
+        let mut text = self.input_text().trim().to_string();
         if text.is_empty() {
-            return;
+            if self.attachment.borrow().is_none() {
+                return;
+            }
+            // Just a marked-up print attached: its corrections.
+            text = "Make the corrections marked in the attached PDF.".into();
         }
         let question = Message {
             author: Author::User,
             text,
             quote: self.quote.borrow().clone(),
+            attachment: self.attachment.borrow().clone(),
         };
         let picture = self.quote_paintable.borrow().clone();
         let prompt = chat::prompt(&self.messages.borrow(), &question);
         self.set_input("");
         self.set_quote(None, None);
+        self.set_attachment(None);
         self.append(&question, picture.as_ref());
         *self.asked_paintable.borrow_mut() = picture;
         self.empty.set_visible(false);
@@ -668,6 +725,60 @@ impl ChatPane {
         let answer = self.answer_label();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move { run(weak, prompt, answer).await });
+    }
+
+    /// Choose a PDF to attach to the next question: copied where Claude may
+    /// read it (see `chat::attachments_dir`).
+    async fn choose_attachment(self: Rc<Self>) {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("PDF documents"));
+        filter.add_mime_type("application/pdf");
+        filter.add_suffix("pdf");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title("Attach a PDF")
+            .filters(&filters)
+            .default_filter(&filter)
+            .build();
+        let window = self.widget.root().and_downcast::<gtk::Window>();
+        let Ok(file) = dialog.open_future(window.as_ref()).await else {
+            return;
+        };
+        let copied = async {
+            let (bytes, _) = file
+                .load_contents_future()
+                .await
+                .map_err(|e| e.to_string())?;
+            let dir = chat::attachments_dir();
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let name = file
+                .basename()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "attached.pdf".into());
+            let stamp = glib::real_time();
+            let path = dir.join(format!("{stamp}-{name}"));
+            std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+            Ok::<_, String>(path.to_string_lossy().into_owned())
+        };
+        match copied.await {
+            Ok(path) => {
+                self.set_attachment(Some(path));
+                self.focus_input();
+            }
+            Err(e) => {
+                self.status.set_label(&format!("Could not attach it: {e}"));
+            }
+        }
+    }
+
+    /// Attach `path` (a copy) to the next question, or nothing.
+    fn set_attachment(&self, path: Option<String>) {
+        if let Some(path) = &path {
+            self.attach_label.set_label(&attachment_name(path));
+        }
+        self.attach_box.set_visible(path.is_some());
+        *self.attachment.borrow_mut() = path;
     }
 
     /// End the answer being written; what came so far is kept.
@@ -732,6 +843,7 @@ impl ChatPane {
                 author: Author::Claude,
                 text: text.trim().to_string(),
                 quote: None,
+                attachment: None,
             };
             self.append(&m, None);
             self.messages.borrow_mut().push(m);
@@ -816,11 +928,13 @@ impl ChatPane {
             author: Author::Claude,
             text: text.clone(),
             quote: None,
+            attachment: None,
         });
         let request = Message {
             author: Author::User,
             text: chat::fix_request(&failures),
             quote: None,
+            attachment: None,
         };
         let prompt = chat::prompt(&earlier, &request);
         self.unfixed.replace(Some(text));
@@ -901,10 +1015,24 @@ impl ChatPane {
                         .build();
                     card.append(&quote);
                 }
+                if let Some(path) = &m.attachment {
+                    let name = attachment_name(path);
+                    let label = gtk::Label::builder()
+                        .label(format!("Attached: {name}"))
+                        .xalign(0.0)
+                        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                        .css_classes(["caption", "dim-label"])
+                        .margin_start(10)
+                        .margin_end(10)
+                        .margin_top(8)
+                        .build();
+                    card.append(&label);
+                }
                 let text = self.answer_editor(&m.text, None, None);
                 text.set_margin_start(10);
                 text.set_margin_end(10);
-                text.set_margin_top(if m.quote.is_some() { 0 } else { 8 });
+                let first = m.quote.is_none() && m.attachment.is_none();
+                text.set_margin_top(if first { 8 } else { 0 });
                 text.set_margin_bottom(8);
                 card.append(&text);
                 self.list.append(&card);
@@ -1799,5 +1927,17 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         let text = pane.answer_text.take();
         pane.kept.set(0);
         pane.finish(Some(&process), &answer, text, error);
+    }
+}
+
+/// An attachment's name as chosen (its copy's without the time stamp).
+fn attachment_name(path: &str) -> String {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match name.split_once('-') {
+        Some((stamp, rest)) if stamp.chars().all(|c| c.is_ascii_digit()) => rest.to_string(),
+        _ => name,
     }
 }
