@@ -175,203 +175,69 @@ Learned the hard way (blurry text that Typesetter did not have):
 - `par(justify: true)` breaks lines optimally, which may move every line at each
   keystroke; `linebreaks: "simple"` leaves the lines above an edit alone.
 - `chevron.r` exists in 0.15; `angle.r` is gone.
+- Embedded code in math ends at a direct `;` and swallows it (`#sem-slot();`), so the
+  serializer puts a space before a matrix row's `;` after a cell that may end in code.
 
 ## Decisions (and why)
 
 - **Per-block compiles with chained state**, not whole-document compiles: typing
-  costs one small compile; counters, references and citations are made right by the
-  prefix/suffix machinery above.
+  costs one small compile; the prefix/suffix machinery above makes counters,
+  references and citations right.
 - **Function shapes by parsing, not compiling** (`calls.rs`): it runs on every
-  keystroke. A name bound in a way the parser cannot read (`#let thm = thmbox(…)`, an
-  import, `: *`) may take anything; a name defined nowhere is code. In math a
-  wildcard import does not hide Typst's own functions: otherwise every callable
-  symbol (`hat`, `tilde`, `dot`, `floor`) stayed a symbol after ctheorems' `: *`,
-  `hat(Delta)` showing as `^(Δ)` (named imports and `#let`s still count).
+  keystroke. In math a wildcard import does not hide Typst's own functions (else
+  `hat(Delta)` showed as `^(Δ)` after ctheorems' `: *`).
 - **Widget-drawn decorations** (label pills, reference tint, `&` marks, outlines,
-  options tabs) instead of Typst output: no recompile when the caret moves, and
-  nothing changes the typeset spacing (a zero-width box at `&` changes the spacing
-  around `=`).
-- **Completion list in a popover that never takes focus** (`imp/popup.rs`:
-  `autohide(false)`, `can_focus(false)`): the editor keeps the keys and the input
-  method. Drawn in the widget it was cut to the widget (a remark card is as tall as
-  its text).
-- **Bibliography** written as `refs.bib` in exports and the project, but embedded in
-  the editor's own renders; the block keeps its source for undo.
-- **One-way import**: a `.typ` is never written back.
-- **No reading of older `.sem` formats** (the user, 2026-11-19: there is one real
-  document, its history was dropped): `document.json` needs a header and every
-  block's id; a change of format is made with `FORMAT_VERSION`, not with defaults.
-- **History in git inside the zip** (libgit2 bundled): one pack, packed refs; author
-  is the account's real name with the placeholder email `none`.
-- **Chat runs the user's Claude Code** (`claude -p`, stream JSON, no session
-  persistence; its only tools WebSearch and WebFetch, allowed up front since `-p`
-  cannot ask; a tool call's whole `assistant` message gives the status line, and
-  the text before it is dropped, so the answer is the reply after the last tool)
-- **Claude's answers are compiled before they are shown** (`check_answer`; its
-  text and remarks too, not just the changes):
-  `editor_widget::check_typst` builds the jobs a card's editor would
-  (`jobs::check_jobs`: every block, counter-sensitive ones from the initial
-  counters instead of waiting for the block before, the paper's labels as
-  outside labels so `@refs` are not errors) and compiles them with a fresh
-  `BridgeWorld` in `gio::spawn_blocking`. Waiting for the cards' own renders was
-  the other way, but the editor has no "all rendered" state. A failing answer
-  goes back as a hidden question (`chat::fix_request`) with it as Claude's turn;
-  `unfixed` keeps it in case the fix never comes.
-- **Chat timings** (`chat::Timing`): the app's clock (first line, first text after
-  the last tool, end) plus Claude Code's result event (`duration_ms`,
-  `duration_api_ms`, usage with cache reads/writes and thinking tokens) and the
-  init event's model; one JSON line per run, and per check (`check_ms`), in
-  `~/.var/app/<app id>/cache/semantic-editor/chat-timings.jsonl`. Measured
-  2026-12-01: Claude Code's own start and a trivial answer take 1–2 s in all. through `flatpak-spawn --host`; `--bare` cannot use the
-  subscription. Stateless: the paper and the conversation go on stdin each time.
-  It has its own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`), so it
-  can be signed in to another account than the user's Claude Code.
-- **No backslash commands in math**: names resolve when the word ends, as in Typst.
-- **One compile thread for all editors** (`imp/mod.rs`, `WORKER`): the paper, remark
-  cards and old versions submit with their owner id (`Worker::submit_as`); results go
-  back to the editor registered under it. Block ids of different editors may clash,
-  so the queue replaces jobs by owner and block. The render cache is shared (keyed by
-  content).
-- **Remark quotations** are cut from the blocks' textures (`imp/quote.rs`), not
-  rendered again, so the lines are the paper's; a key of the blocks' render
-  generations and the cut tells the sidebar when to redo one. Shown at the card
-  text's zoom (a paintable scaling the texture's pixels, `remarks.rs` `scaled`),
-  shrunk only when wider than the card. Screenshots under
-  Broadway fail while the remarks sidebar opens at startup (an AdwBin gets a garbage
-  width; not seen on Wayland).
-- **Chat answers are read-only fitted editors** (like a remark's text), not
-  pictures: references to the paper's labels come with it (`outside_labels`,
-  refreshed after renders while there are answers), a plain click follows one
-  (read-only editors only; cards need Ctrl), and they re-flow with the width. Their
-  header is `full_header` (the header plus the code blocks' definitions) and the
-  chat's text rule (`snippet_rule`) in the theme's text colour. The question box
-  is an editable fitted editor with the same header (`set_submits`: Enter emits
-  `submit`, after the completion list had its chance), refreshed by the window
-  after the paper renders (`refresh_quotes`), not on focus (re-setting it there lost
-  the first click's caret). `SemEditor::document()` is a `Ref`: copy what is needed
-  out before `set_document` on the same editor (holding it panicked, "RefCell already
-  borrowed", on typing and then at startup). It
-  is not in a scrolled window: a fitted editor's minimum height is its content's,
-  so it would not scroll; it grows instead.
-- **Chat places are block ids**: Claude reads `serialize_document_with_ids`, the
-  Readable Typst with `/* block N */` on the line before every block (nested too;
-  never compiled, so the comment may break list layout). Not `document.json`: 4.5×
-  longer, formulas as node trees, and char offsets Claude cannot count. Links are
-  `#link("block:N")[…]` (an earlier phrase search, `paper:<phrase>`, is gone);
-  `link_url` accepts `block:`, a read-only editor emits `follow-place` with the id
-  on a plain click, `go_to_block` finds nested blocks.
-- **Claude's remark proposals** are cut out of the answer text before import
-  (`chat::parts`, not by compiling: `remark` is not a function the answer could
-  compile). The arguments are read by a small bracket/string matcher; the body
-  `[…]` ends where Typst's parser ends it (`typst_bridge::content_block_end`), as
-  a bracket counter ended `$(0, 1]$` early and the rest showed as broken math.
-  Each shows as a `remark-card` with
-  its own read-only editor in the card's dark text colour. The place is a block id
-  plus a phrase; `Document::phrase_anchor` reads the block's text one caret
-  position at a time (whitespace runs as one space, any non-text position a
-  break), so the phrase must be plain text: Claude is told so. The first match
-  wins. Add looks the place up again (the paper may have changed since).
-- **Header and block-range changes from Claude**: wrapping a passage (paragraph,
-  formula, paragraph) into a definition is one edit of several sibling blocks;
-  with single-block changes only, Claude split it into one change and empty ones
-  (deletions, shown as nothing). `#change(block:, to:)` replaces the range by one
-  `Replace` op. The header card shows an LCS line diff (headers are short). Typst
-  0.15.1 compiles ctheorems 1.1.3 (references too); 1.1.2 fails (`state` has no
-  `display`), so the prompt names the version. Environments import as blocks
-  only with the body on lines of their own (`#definition[` newline …), so the
-  prompt asks for that.
-- **A failed piece is retried when the definitions change**: a call or code piece
-  that fails is shown as its source until it changes; it is also tried again when
-  the header or any code block changes (`jobs::definitions`, taken when the block
-  was submitted, so an edit during the compile is not missed). Before, moving
-  `theorem` into the header (ctheorems) left `#theorem` shown as failed code.
+  options tabs) instead of Typst output: no recompile on caret moves, and the typeset
+  spacing never changes.
+- **Pop-ups that never take focus** (completion list, selection pop-up: focusless
+  `gtk::Popover`, buttons `can_focus(false)`): the editor keeps the keys and the input
+  method; drawn in the widget they were cut to its size.
+- **One compile thread for all editors** (`WORKER`): paper, remark cards, chat and
+  old versions submit with an owner id; block ids of different editors may clash, so
+  jobs are replaced by owner and block. The render cache is shared.
+- **A caret move is cheap** (`after_move`): it skips the search for blocks to compile
+  unless it edited, so a held arrow key is drawn while held (GTK 4 has no key-repeat
+  flag).
+- **Draw from per-block caches** (`Document::anchor_ranges`): hundreds of search
+  places are drawn every frame; resolving positions per place cost 230 ms a frame.
+- **A failed piece is retried when the header or a code block changes**, else a
+  definition moved into the header left its calls shown as failed code.
 - **A fitted editor's minimum height is its content height**: a `ScrolledWindow`
-  around a plain `gtk::Box` sizes it by its children's minimum (measured under
-  Broadway: pictures with min 0, natural 100 px got 17 px each). With min 0, chat
-  answers were squeezed once the conversation scrolled, and with overflow visible
-  their text showed behind the next card.
-- **Selection pop-up** (the user's choice: above the selection, Foliate-like, for
-  any selection after a 500 ms pause, replacing the Add Remark/Ask Claude menu
-  entries and Ctrl+Alt+M). A focusless `gtk::Popover` like the completion list, its
-  buttons `can_focus(false)`, `focus_on_click(false)` and plain action names, so
-  the editor keeps the keys. `update_selection_popup` runs at the end of both
-  `after_command` and `after_move` (Shift+arrows take the cheap path) and on every
-  scroll; it restarts the wait only when (anchor, caret) changed, so re-renders do
-  not make it flicker. Read-only editors (chat answers, quotes) set no actions and
-  get no pop-up.
-- **Claude's changes replace a whole block** (the user's choice over phrase-level
-  edits: reliable matching, math never cut in half). `#change(block: N)[…]` is cut
-  out like a remark; `/* block N */` comments Claude copied are dropped (they would
-  import as raw blocks). Apply parses with `parse_blocks` (as paste does) and
-  `Editor::replace_block`: one `Replace` op, fresh ids by `adopt`, the first block
-  keeps the old id (remarks stay attached) and the old label if it has none (in
-  the tree only headings, formulas and environments carry labels). A range remark
-  inside falls back to the block, and undo does not restore the range: remarks are
-  outside undo, as for any edit.
-- **Claude's replacements (`#replace`) are matched in the app** (`replace.rs`), so
-  an answer stays short however many places there are. Each top-level block is
-  serialized as Claude reads it (`Style::Readable`); a block's own text is its
-  span-map range with its nested blocks' ranges overwritten by `\u{1}` bytes (same
-  length, so offsets stay valid; nothing matches them and a hole stops at them),
-  so no place crosses blocks while titles and captions are in their block. A hole
-  is matched by backtracking, shortest first. The blocks replaced are the
-  outermost with places (a caption's figure, as a caption does not parse alone):
-  their text in the parent's serialization with all places inside replaced.
-  Apply finds the places again, skips blocks whose new text has syntax errors
-  (`typst_bridge::parses`) and calls `Editor::replace_each`: one
-  `replace_blocks` per block, the later ones `Last::Chained` into the first's
-  undo step.
-  Show Places turns each place into a remark-style `Anchor::Range` of points: a
-  caret position's byte offset comes from the span map (a text's char offsets;
-  in a formula the start of the node after it as a range's start, the end of the
-  node before it as an end, since spaces between nodes belong to neither), and a
-  place runs from the first position at or after its start to the last at or
-  before its end. The widget shades them with the open remarks (`set_places`);
-  points survive edits elsewhere, and every Previous/Next finds the places again.
-- **The find bar reuses Claude's replacement matcher** (`replace::Rules`): no holes,
-  and spaces inside the paper's formulas may be skipped (a char is in a formula
-  between unescaped `$`s, `math_flags`), never at a place's start. A formula alone
-  in the find box is searched without its `$`s, places only inside formulas. The
-  find box is a fitted `SemEditor` with the paper's full header and `snippet_rule`
-  on white; its Typst is compared on every `caret-moved` and searched when it
-  changed. Typing selects the first place at or after the caret when the bar
-  opened; Next/Previous compare with the caret in document order (`doc_order`), so
-  after an edit in the paper they go on from there. Not seen under Broadway: a
-  screenshot with the bar open fails there ("nothing rendered"), like the remarks
-  sidebar's fitted editors.
-  Replace finds the place selected as the one whose end is the caret, rebuilds
-  just its block with `places_at(…, Some(range))` (places compared by their
-  range) and applies it with `apply_changes`, shared with Claude's Apply All.
-  The next place is then the same index, one more if the replacement is itself
-  a place (else replacing `x` by `x'` would stay on it).
-- **A caret move skips the search for blocks to compile** (`after_move`, `Moved`
-  in `input.rs`): that search builds every block's source (~10 ms on the sample in
-  a debug build, more in a long paper), and a held arrow key's auto-repeat outran
-  it, so GTK drew only on key up. A move needs it only if it edited (finishing a
-  word, dropping an empty call: the model's `edits` count, kept by `History`),
-  opened or closed a code atom, or left the block being typed in (normal line
-  breaks again). Like GtkTextView, there is no key-repeat detection (GTK 4 has no
-  repeat flag); every move is simply cheap.
-- **No widget-tree changes inside a focus handler**: removing the widget that is
-  losing the focus (an empty remark card deleted on leave) makes GTK loop for ever
-  on `gtk_widget_get_parent` criticals (frozen window). Defer with
-  `idle_add_local_once`. A hung app shows it in `journalctl --user`; `eu-stack -p`
-  plus `eu-addr2line` on `build-dir/files/lib/debug` names the frames.
-- **References from a remark to the paper**: a card's editor is a document of its
-  own, so the paper hands it its labels (`outside_labels`: unique, reported, with
-  stand-in element and number) and the card's jobs add the same `ref_stub` stand-ins
-  as for the paper's own blocks (`Sources.outside`). Refreshed with the quotations,
-  only while there are cards.
-- **Matrix rows**: `MathKind::Call.rows` holds where each `;` row starts. Typst ends
-  embedded code at a direct `;` and swallows it (`#sem-slot();`), so the serializer
-  puts a space before `;` after a cell that may end in code (an empty cell too).
-- **Many places, per frame**: a search's places (hundreds for one letter) are
-  drawn on every frame, so turning them into caret positions must not be per
-  place: `Document::anchor_ranges` resolves each block's positions once
-  (`anchor_range` per place took 230 ms on a 120-block paper, now 17 ms), and
-  `replace::byte_of` looks rows up in the block, not with `Document::find_row`
-  (whole paper, per caret position: 700 ms per keystroke). Measured with a
-  throwaway timing test on the real paper, release build.
+  sizes a `gtk::Box` by its children's minimum, and with min 0 chat answers were
+  squeezed and overlapped.
+- **Bibliography** written as `refs.bib` in exports and the project, embedded in the
+  editor's own renders.
+- **One-way import**: a `.typ` is never written back.
+- **No reading of older `.sem` formats** (the user: there is one real document): a
+  format change bumps `FORMAT_VERSION` and converts that document, no defaults.
+- **History in git inside the zip** (libgit2 bundled); author is the account's real
+  name with the placeholder email `none`.
+- **No backslash commands in math**: names resolve when the word ends, as in Typst.
+- **Chat runs the user's Claude Code** (`claude -p` through `flatpak-spawn --host`,
+  stream JSON, stateless: paper and conversation on stdin each time; `--bare` cannot
+  use the subscription). Own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`)
+  so it can use another account. Tools: only WebSearch and WebFetch, allowed up front
+  since `-p` cannot ask. Timings go to `chat-timings.jsonl` in the app's cache; Claude
+  Code's own start is 1–2 s (2026-12-01).
+- **Claude reads Readable Typst with `/* block N */` comments**, not `document.json`
+  (4.5× longer, formulas as node trees, char offsets Claude cannot count). Places are
+  block ids, plus a plain-text phrase for a range.
+- **Claude's proposals are cut out of the answer, not compiled** (`chat::parts`); a
+  body ends where Typst's parser ends it (`content_block_end`). Answers are compiled
+  before they are shown and failing ones go back to Claude (`check_answer`).
+- **Claude changes whole blocks** (the user's choice over phrase edits: reliable
+  matching, math never cut in half); consecutive blocks as one change, so wrapping a
+  passage into a definition is one edit. The first new block keeps the old id
+  (remarks stay) and label.
+- **Repeated edits are matched in the app** (`replace.rs`), so an answer stays short
+  however many places; the find bar uses the same matcher without holes.
+- **Remark quotations are cut from the blocks' textures** (`imp/quote.rs`), so the
+  lines are the paper's.
+- **No widget-tree changes inside a focus handler**: removing the widget losing focus
+  makes GTK loop forever (frozen window); defer with `idle_add_local_once`. A hung app:
+  `journalctl --user`, `eu-stack -p` + `eu-addr2line` on `build-dir/files/lib/debug`.
+- **`SemEditor::document()` is a `Ref`**: copy out what is needed before
+  `set_document` on the same editor (holding it panicked at startup).
 
 ## Tools
 
