@@ -484,8 +484,8 @@ impl SemEditor {
             self.completion.set(0);
             *self.completion_typed.borrow_mut() = typed.clone();
         }
-        if let Some((kind, number)) = typed.split_once(' ') {
-            return self.number_completions(&ed, kind, number);
+        if typed.contains(' ') {
+            return self.number_completions(&ed, &typed);
         }
         let views = self.views.borrow();
         let numbers: HashMap<&str, String> = views
@@ -534,29 +534,21 @@ impl SemEditor {
     /// last rendered (none or several: nothing to take). Not listed: only
     /// previewed (see `popup.rs`). Taking it references it by its label
     /// (made if it has none).
-    fn number_completions(&self, ed: &model::Editor, kind: &str, number: &str) -> Vec<Completion> {
-        let numbers = self.block_numbers(ed);
-        let found: Vec<Completion> = ed
-            .doc()
-            .referable()
-            .into_iter()
-            .filter(|block| {
-                model::ref_kind(&block.kind).is_some_and(|k| model::kind_matches(k, kind))
-                    && numbers.get(&block.id).is_some_and(|n| n == number)
-            })
-            .map(|block| Completion {
-                key: format!("{}{}", jobs::NUMBER_LABEL, block.id.0),
-                shown: String::new(),
-                desc: String::new(),
-            })
-            .collect();
-        if found.len() == 1 { found } else { vec![] }
+    fn number_completions(&self, ed: &model::Editor, typed: &str) -> Vec<Completion> {
+        let Some(block) = ed.numbered_block(typed) else {
+            return vec![];
+        };
+        vec![Completion {
+            key: format!("{}{}", jobs::NUMBER_LABEL, block.0),
+            shown: String::new(),
+            desc: String::new(),
+        }]
     }
 
     /// The number of every numbered block, as last rendered ("2.1"), by
     /// block: labelled ones by their label, the others by their hidden
     /// number label (see [`jobs::NUMBER_LABEL`]).
-    fn block_numbers(&self, ed: &model::Editor) -> HashMap<NodeId, String> {
+    pub(super) fn block_numbers(&self, ed: &model::Editor) -> HashMap<NodeId, String> {
         let by_label: HashMap<&str, NodeId> = ed
             .doc()
             .labels()

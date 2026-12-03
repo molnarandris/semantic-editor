@@ -561,14 +561,21 @@ impl Editor {
 
     /// End the reference being typed: a trailing `.` or `:` goes back to
     /// the text (as Typst reads `@eq:abs.`); with no label left, the `@`
-    /// becomes a literal one.
+    /// becomes a literal one. By number (`Eq. 26`, however it ends: a
+    /// comma, a move away): the one block with that number, if any, as
+    /// Enter would take it.
     pub(super) fn finish_ref(&mut self) -> bool {
         let Some((path, label)) = self.ref_before() else {
             return false;
         };
-        self.word = None;
         let bare = label.trim_end_matches(['.', ':']);
         let trailing = &label[bare.len()..];
+        if let Some(block) = self.numbered_block(bare) {
+            // `Eq. 26.`: the full stop goes back to the text.
+            let trailing = trailing.to_string();
+            return self.complete_ref_to(block) && self.text_after_ref(&trailing);
+        }
+        self.word = None;
         if !bare.is_empty() && trailing.is_empty() {
             return false;
         }
@@ -598,16 +605,25 @@ impl Editor {
         }
         let (bare, trailing) = (bare.to_string(), trailing.to_string());
         self.relabel(&path, &bare, typing);
+        self.text_after_ref(&trailing)
+    }
+
+    /// Put `text` at the start of the text right after the caret (just
+    /// after a reference), the caret after it; nothing to put: done.
+    fn text_after_ref(&mut self, text: &str) -> bool {
+        if text.is_empty() {
+            return true;
+        }
         let Some(pos) = self.text_pos() else {
             return false;
         };
         let op = Op::Insert {
             seq: Seq::Text(pos.inlines[pos.inline].id),
             index: 0,
-            items: Items::Text(trailing.clone()),
+            items: Items::Text(text.into()),
         };
-        let after = pos.at(pos.inline, trailing.chars().count());
-        self.commit(vec![op], after, typing)
+        let after = pos.at(pos.inline, text.chars().count());
+        self.commit(vec![op], after, Last::Typing { space: false })
     }
 
     /// Typing in a label: the chars Typst allows in one; space leaves it.

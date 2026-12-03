@@ -10,7 +10,7 @@
 //! with `(`.
 //! Raw Typst blocks are not editable here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::cursor::{CursorPath, Step, Target};
 use crate::history::History;
@@ -151,6 +151,9 @@ pub struct Editor {
     /// The label the caret is in and its name when the caret came in: when
     /// the caret leaves it renamed, references follow.
     label_start: Option<(NodeId, String)>,
+    /// Every numbered block's number as last rendered ("3", "2.1"), for
+    /// references by number (`@Eq. 26`); set by the widget.
+    numbers: HashMap<NodeId, String>,
 }
 
 /// Looks up a symbol name with `.modifiers`; `None` if it is not a symbol.
@@ -336,7 +339,25 @@ impl Editor {
             back: vec![],
             anchor: None,
             label_start: None,
+            numbers: HashMap::new(),
         }
+    }
+
+    /// The numbers of the numbered blocks as last rendered, by block.
+    pub fn set_block_numbers(&mut self, numbers: HashMap<NodeId, String>) {
+        self.numbers = numbers;
+    }
+
+    /// The one block of the kind and number typed in a reference
+    /// (`Eq. 26`); `None` if none or several.
+    pub fn numbered_block(&self, typed: &str) -> Option<NodeId> {
+        let (kind, number) = typed.split_once(' ')?;
+        let mut found = self.doc.referable().into_iter().filter(|block| {
+            crate::ref_kind(&block.kind).is_some_and(|k| crate::kind_matches(k, kind))
+                && self.numbers.get(&block.id).is_some_and(|n| n == number)
+        });
+        let block = found.next()?;
+        found.next().is_none().then_some(block.id)
     }
 
     /// Refuse (or allow again) every change of the document; the caret

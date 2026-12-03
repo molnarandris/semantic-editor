@@ -478,7 +478,7 @@ impl SemEditor {
                 .map(|b| &b.kind),
             Some(Block::Heading { .. })
         );
-        let chained = {
+        let (chained, retargeted) = {
             let mut views = self.views.borrow_mut();
             let Some(view) = views.iter_mut().find(|v| v.id == result.block) else {
                 return;
@@ -540,8 +540,13 @@ impl SemEditor {
             if current {
                 view.end = end.or_else(|| view.start.clone());
             }
-            current || retargeted || blamed
+            (current || retargeted || blamed, retargeted)
         };
+        if retargeted {
+            // For references by number (`@Eq. 26`).
+            let numbers = self.block_numbers(&self.editor.borrow());
+            self.editor.borrow_mut().set_block_numbers(numbers);
+        }
         if heading {
             self.submit_outline_entry(result.block);
         }

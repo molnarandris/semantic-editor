@@ -2196,6 +2196,42 @@ fn references_by_number() {
     assert_eq!(texts(&e), ["@{foo} bar"]);
 }
 
+/// A reference by number however it ends (a comma, a full stop, the caret
+/// moving away) is taken when one block has that number, as Enter takes it;
+/// with no such block it stays as typed.
+#[test]
+fn references_by_number_end_anyhow() {
+    let start = || {
+        let mut d = Document::empty();
+        let x = d.ident("x");
+        let eq = d.display(vec![x]);
+        let id = eq.id;
+        let t = d.text("");
+        let p = d.paragraph(vec![t]);
+        d.blocks = vec![eq, p];
+        let mut e = Editor::new(d);
+        e.set_block_numbers([(id, "26".to_string())].into());
+        e.set_caret(e.doc().end_of(&e.doc().blocks[1]));
+        (e, format!("eq-{}", id.0))
+    };
+    let (mut e, label) = start();
+    e.insert_text("see @Eq. 26, so");
+    assert_eq!(texts(&e)[1], format!("see @{{{label}}}, so"));
+    assert_eq!(e.doc().blocks[0].label, label);
+    e.doc().check_invariants().unwrap();
+    let (mut e, label) = start();
+    e.insert_text("see @Eq. 26. So");
+    assert_eq!(texts(&e)[1], format!("see @{{{label}}}. So"));
+    let (mut e, label) = start();
+    e.insert_text("see @Eq. 26");
+    e.move_left();
+    assert_eq!(texts(&e)[1], format!("see @{{{label}}}"));
+    let (mut e, _) = start();
+    e.insert_text("see @Eq. 27, so");
+    assert_eq!(texts(&e)[1], "see @{Eq. 27}, so");
+    assert_eq!(e.doc().blocks[0].label, "");
+}
+
 /// Following a reference goes to the labelled block (into an environment's
 /// body); Alt+← comes back.
 #[test]
