@@ -1053,7 +1053,7 @@ fn status_bar(editor: &SemEditor) -> gtk::Box {
             });
             crumbs.append(&button);
         }
-        hint.set_label(editor.hint());
+        hint.set_label(&editor.hint());
     };
     update(editor);
     editor.connect_caret_moved(update);

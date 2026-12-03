@@ -191,12 +191,35 @@ pub fn pair(prev: &str, c: char) -> Option<&'static str> {
         .map(|(_, _, s)| *s)
 }
 
-/// How a typed operator char is stored.
+/// How a typed operator char is stored: `*` is a centred dot (`dot.c`),
+/// its other variants a Tab away (see [`variants`]).
 pub fn typed_symbol(c: char) -> String {
     match c {
         '~' => "∼".into(),
+        '*' => "⋅".into(),
         _ => c.to_string(),
     }
+}
+
+/// Symbols Tab cycles through right after one of them was typed (as
+/// TeXmacs's variant key), each group starting with what the keys give.
+const VARIANTS: &[&[&str]] = &[
+    &["⋅", "×", "∗", "⋆", "∘", "⊗"],
+    &["+", "⊕", "±"],
+    &["-", "⊖", "∓"],
+    &["=", "≡", "≈", "≃", "≅"],
+    &["∼", "≈", "≃", "≅"],
+    &["<", "≺", "⊂", "◁"],
+    &[">", "≻", "⊃", "▷"],
+    &["≤", "⩽", "≼", "⊆"],
+    &["≥", "⩾", "≽", "⊇"],
+    &["→", "↦", "⟶", "⇒"],
+];
+
+/// The variants of a symbol just typed (`sym` what the keys gave): the
+/// group it starts.
+pub fn variants(sym: &str) -> Option<&'static [&'static str]> {
+    VARIANTS.iter().find(|g| g[0] == sym).copied()
 }
 
 /// Symbols that behave like letters: they can be the numerator or base

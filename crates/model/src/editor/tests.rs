@@ -1553,6 +1553,48 @@ fn dotted_symbol_names() {
     assert_eq!(display_of(&e, 0), "");
 }
 
+/// `*` in a formula is a centred dot; Tab right after a symbol with
+/// variants steps through them (Shift+Tab back, around at the ends), the
+/// hint lists them. In an empty superscript `*` is the star. Once
+/// something else happened, Tab goes to the next slot as before.
+#[test]
+fn tab_steps_through_symbol_variants() {
+    let mut e = empty_display();
+    e.insert_text("a*");
+    assert_eq!(display_of(&e, 0), "a ⋅");
+    assert!(e.hint().starts_with("[⋅] × ∗ ⋆ ∘ ⊗ · Tab"), "{}", e.hint());
+    assert!(e.next_slot(false));
+    assert_eq!(display_of(&e, 0), "a ×");
+    assert!(e.hint().starts_with("⋅ [×] ∗"), "{}", e.hint());
+    assert!(e.next_slot(true));
+    assert!(e.next_slot(true));
+    assert_eq!(display_of(&e, 0), "a ⊗");
+    e.insert_text("b");
+    assert_eq!(display_of(&e, 0), "a ⊗ b");
+    assert!(!e.hint().contains("variant"));
+    // Pairs have variants too.
+    let mut e = empty_display();
+    e.insert_text("x<=");
+    assert!(e.next_slot(false));
+    assert_eq!(display_of(&e, 0), "x ⩽");
+    // `x^*`: the star.
+    let mut e = empty_display();
+    e.insert_text("x^*");
+    assert!(display_of(&e, 0).contains('∗'), "{}", display_of(&e, 0));
+    assert!(e.next_slot(false));
+    assert!(display_of(&e, 0).contains('⋆'), "{}", display_of(&e, 0));
+    // Moved away: Tab is the next slot again.
+    let mut e = empty_display();
+    e.insert_text("a/");
+    e.insert_text("1+");
+    e.move_left();
+    e.move_right();
+    let before = display_of(&e, 0);
+    e.next_slot(false);
+    assert_eq!(display_of(&e, 0), before);
+    e.doc().check_invariants().unwrap();
+}
+
 #[test]
 fn tab_visits_empty_slots_and_escape_leaves() {
     let mut e = empty_display();

@@ -39,7 +39,8 @@ and their own file formats. This editor tries to give you both:
   ctheorems, with titles, nesting and numbering.
 - **Formulas:** inline and display, numbered, multi-line with `&`. Fractions, scripts,
   roots, accents, `cases`, matrices, `attach`, `lr(…)`, function calls with their
-  options. Symbol names complete as you type (`alpha` → α, `->` → →).
+  options. Symbol names complete as you type (`alpha` → α, `->` → →), and Tab right
+  after a symbol steps through its variants, as in TeXmacs (`*`: ⋅ × ∗ ⋆ ∘ ⊗).
 - **Figures** with captions: pictures copied into the project, CeTZ diagrams.
 - **Labels and references:** labels shown as pills beside the page. `@` offers the
   labels, or a number: `@Eq. 15`. Ctrl+click follows a reference. Renaming a label
@@ -72,7 +73,7 @@ and their own file formats. This editor tries to give you both:
 | ← → | move by one place, entering and leaving structures |
 | ↑ ↓ | numerator ↔ denominator, base ↔ scripts, between lines |
 | Esc | out of the structure the caret is in |
-| Tab, Shift+Tab | next or previous empty slot; indent or outdent a list item |
+| Tab, Shift+Tab | right after a symbol: its next or previous variant (`*` → ⋅ × ∗ ⋆ ∘ ⊗, `<` → < ≺ ⊂ ◁); else the next or previous empty slot; indent or outdent a list item |
 | Backspace | after a structure: select it, then delete it |
 | Enter, Shift+Enter | new paragraph (or list item, or case), line break |
 | Ctrl+Enter or double click | edit a diagram's or raw block's source |

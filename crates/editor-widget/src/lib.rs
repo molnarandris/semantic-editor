@@ -127,7 +127,7 @@ impl SemEditor {
     }
 
     /// A key hint for the caret's context.
-    pub fn hint(&self) -> &'static str {
+    pub fn hint(&self) -> String {
         self.imp().editor.borrow().hint()
     }
 

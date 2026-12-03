@@ -154,6 +154,19 @@ pub struct Editor {
     /// Every numbered block's number as last rendered ("3", "2.1"), for
     /// references by number (`@Eq. 26`); set by the widget.
     numbers: HashMap<NodeId, String>,
+    /// The symbol just typed in a formula and its variants: Tab steps
+    /// through them while nothing else was edited.
+    variant: Option<Variant>,
+}
+
+/// A symbol just typed, with the variants Tab cycles through.
+#[derive(Clone, Debug)]
+struct Variant {
+    node: NodeId,
+    /// The editor's edit count right after it was typed (or changed).
+    edits: u64,
+    group: &'static [&'static str],
+    index: usize,
 }
 
 /// Looks up a symbol name with `.modifiers`; `None` if it is not a symbol.
@@ -340,6 +353,7 @@ impl Editor {
             anchor: None,
             label_start: None,
             numbers: HashMap::new(),
+            variant: None,
         }
     }
 
@@ -1479,8 +1493,31 @@ impl Editor {
         out
     }
 
-    /// A short key hint for the status bar.
-    pub fn hint(&self) -> &'static str {
+    /// A short key hint for the status bar: right after a symbol with
+    /// variants, them (`⋅ [×] ∗ ⋆ ∘ ⊗ · Tab → next …`).
+    pub fn hint(&self) -> String {
+        if let Some((group, index)) = self.variants() {
+            let list: Vec<String> = group
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    if k == index {
+                        format!("[{s}]")
+                    } else {
+                        s.to_string()
+                    }
+                })
+                .collect();
+            return format!(
+                "{} · Tab → next variant, Shift+Tab → previous",
+                list.join(" ")
+            );
+        }
+        self.context_hint().to_string()
+    }
+
+    /// The hint for the caret's context.
+    fn context_hint(&self) -> &'static str {
         if self.selection().is_some() {
             return "selection · Ctrl+C → copy, Ctrl+X → cut · Backspace → delete · typing replaces it · Esc → cancel";
         }

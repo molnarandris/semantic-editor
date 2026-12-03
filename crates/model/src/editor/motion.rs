@@ -66,9 +66,14 @@ impl Editor {
         }
     }
 
-    /// Tab / Shift+Tab: the next (previous) empty slot of the block; in the
-    /// text of a list item, indent (outdent) the item.
+    /// Tab / Shift+Tab: the next (previous) variant of a symbol just typed
+    /// (`*`: ⋅ × ∗ …), else the next (previous) empty slot of the block; in
+    /// the text of a list item, indent (outdent) the item.
     pub fn next_slot(&mut self, back: bool) -> bool {
+        // Right after a symbol with variants: the next variant instead.
+        if self.next_variant(back) {
+            return true;
+        }
         self.finish_word();
         if self.row_pos().is_none() {
             return self.indent_item(back);

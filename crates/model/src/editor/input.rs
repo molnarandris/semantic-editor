@@ -1027,12 +1027,75 @@ impl Editor {
                     && let Some((id, MathKind::Sym(s))) = &prev
                     && let Some(sym) = symbols::pair(s, c)
                 {
-                    return self.retype_node_before(&p, *id, MathKind::Sym(sym.into()));
+                    let ok = self.retype_node_before(&p, *id, MathKind::Sym(sym.into()));
+                    self.offer_variants(sym, 0);
+                    return ok;
                 }
-                let node = self.doc.sym(&symbols::typed_symbol(c));
-                self.type_node(&p, node)
+                let typed = symbols::typed_symbol(c);
+                // In an empty superscript `*` is the star (`x^*`, a
+                // conjugate), the dot a Tab away.
+                let star = typed == "⋅" && p.len == 0 && p.path.last() == Some(&Step::Sup);
+                let index = if star { 2 } else { 0 };
+                let shown = symbols::variants(&typed).map_or(typed.as_str(), |g| g[index]);
+                let node = self.doc.sym(shown);
+                let ok = self.type_node(&p, node);
+                self.offer_variants(&typed, index);
+                ok
             }
         }
+    }
+
+    /// After a symbol was typed: if it has variants (the group starting
+    /// with `head`, at `index`), Tab may now step through them.
+    fn offer_variants(&mut self, head: &str, index: usize) {
+        self.variant = None;
+        let (Some(group), Some(p)) = (symbols::variants(head), self.row_pos()) else {
+            return;
+        };
+        if let Some(node) = self.node_before(&p) {
+            self.variant = Some(Variant {
+                node: node.id,
+                edits: self.edits(),
+                group,
+                index,
+            });
+        }
+    }
+
+    /// The variants of the symbol just typed and which one it is now,
+    /// while Tab can still change it (nothing edited since, no move, the
+    /// caret right after it).
+    pub fn variants(&self) -> Option<(&'static [&'static str], usize)> {
+        let v = self.variant.as_ref()?;
+        let p = self.row_pos()?;
+        let fresh = v.edits == self.edits() && matches!(self.last, Last::Typing { .. });
+        (fresh && self.node_before(&p)?.id == v.node).then_some((v.group, v.index))
+    }
+
+    /// Tab right after a symbol with variants: the next one (`back`: the
+    /// previous one) in its place.
+    pub(super) fn next_variant(&mut self, back: bool) -> bool {
+        let Some((group, index)) = self.variants() else {
+            return false;
+        };
+        let (Some(p), Some(v)) = (self.row_pos(), self.variant.clone()) else {
+            return false;
+        };
+        let n = group.len();
+        let index = if back {
+            (index + n - 1) % n
+        } else {
+            (index + 1) % n
+        };
+        if !self.retype_node_before(&p, v.node, MathKind::Sym(group[index].into())) {
+            return false;
+        }
+        self.variant = Some(Variant {
+            edits: self.edits(),
+            index,
+            ..v
+        });
+        true
     }
 
     /// The identifier being typed, if the caret is right after it: its id
