@@ -474,6 +474,20 @@ pub struct Project {
 /// What goes to `claude` on stdin: the paper, its files, the earlier
 /// messages and the question.
 pub fn prompt(project: &Project, earlier: &[Message], question: &Message) -> String {
+    let mut out = project_text(project);
+    if !earlier.is_empty() {
+        out.push_str("Our conversation so far:\n\n");
+        for m in earlier {
+            push_message(&mut out, m);
+        }
+        out.push_str("My new question:\n\n");
+    }
+    push_message(&mut out, question);
+    out
+}
+
+/// The paper (in `<paper>`) and the project's files, as Claude reads them.
+pub fn project_text(project: &Project) -> String {
     let mut out = format!("<paper>\n{}\n</paper>\n\n", project.paper);
     for (path, text) in &project.files {
         out.push_str(&format!("<file path=\"{path}\">\n{text}</file>\n\n"));
@@ -484,14 +498,6 @@ pub fn prompt(project: &Project, earlier: &[Message], question: &Message) -> Str
             "Other files of the project (not text): {others}\n\n"
         ));
     }
-    if !earlier.is_empty() {
-        out.push_str("Our conversation so far:\n\n");
-        for m in earlier {
-            push_message(&mut out, m);
-        }
-        out.push_str("My new question:\n\n");
-    }
-    push_message(&mut out, question);
     out
 }
 

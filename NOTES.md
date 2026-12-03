@@ -231,6 +231,11 @@ Learned the hard way (blurry text that Typesetter did not have):
   (remarks stay) and label.
 - **Repeated edits are matched in the app** (`replace.rs`), so an answer stays short
   however many places; the find bar uses the same matcher without holes.
+- **MCP over D-Bus** (the user's choice over HTTP: no open port, no token, found by
+  name): the app serves `ListTools`/`CallTool` on its own bus name (`mcp.rs`, tools in
+  `window/tools.rs`, on the window used last); `semantic-editor-mcp` is a dumb
+  stdio↔D-Bus pipe that Claude Code starts with `flatpak run --command=…`, allowed by
+  the sandbox since it is the app's own name. Tools change only in the app.
 - **Remark quotations are cut from the blocks' textures** (`imp/quote.rs`), so the
   lines are the paper's.
 - **No widget-tree changes inside a focus handler**: removing the widget losing focus

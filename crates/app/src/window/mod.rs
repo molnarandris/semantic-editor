@@ -10,6 +10,7 @@ mod old_version;
 mod outline;
 mod remarks;
 mod title_editor;
+pub(crate) mod tools;
 mod versions;
 
 use std::cell::RefCell;
@@ -274,16 +275,7 @@ impl Window {
         });
         let weak = Rc::downgrade(self);
         self.chat.connect_paper(move || match weak.upgrade() {
-            Some(this) => {
-                this.apply_block_edit();
-                let doc = this.editor.document();
-                let (files, others) = crate::file::chat_files(&doc);
-                crate::chat::Project {
-                    paper: typst_bridge::serialize_document_with_ids(&doc),
-                    files,
-                    others,
-                }
-            }
+            Some(this) => this.project(),
             None => Default::default(),
         });
         let weak = Rc::downgrade(self);
@@ -713,6 +705,19 @@ impl Window {
             self.editor.grab_focus();
         } else {
             self.toast("Could not find that place in the paper");
+        }
+    }
+
+    /// What Claude reads of the project: the paper's Typst with block ids
+    /// (a block being edited in the side pane taken first) and its files.
+    fn project(&self) -> crate::chat::Project {
+        self.apply_block_edit();
+        let doc = self.editor.document();
+        let (files, others) = crate::file::chat_files(&doc);
+        crate::chat::Project {
+            paper: typst_bridge::serialize_document_with_ids(&doc),
+            files,
+            others,
         }
     }
 

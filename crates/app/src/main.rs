@@ -1,8 +1,10 @@
 //! Application shell: windows, actions and shortcuts, files, export.
 
+mod app_id;
 mod chat;
 mod file;
 mod history;
+mod mcp;
 mod replace;
 mod sample;
 mod window;
@@ -12,18 +14,17 @@ use gtk::gio;
 
 use window::Window;
 
-/// Set by the Flatpak manifest (`.Devel` builds); falls back to the release ID.
-const APP_ID: &str = match option_env!("APP_ID") {
-    Some(id) => id,
-    None => "io.github.molnarandris.SemanticEditor",
-};
+use app_id::APP_ID;
 
 fn main() -> gtk::glib::ExitCode {
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
-    app.connect_startup(setup_actions);
+    app.connect_startup(|app| {
+        setup_actions(app);
+        mcp::serve(app);
+    });
     app.connect_activate(|app| {
         let window = Window::new(app);
         window.present();

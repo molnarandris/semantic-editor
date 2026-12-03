@@ -28,6 +28,7 @@
             "buildsystem": "simple",
             "build-commands": [
                 "install -Dm755 semantic-editor /app/bin/semantic-editor",
+                "install -Dm755 semantic-editor-mcp /app/bin/semantic-editor-mcp",
                 "install -Dm644 data/io.github.molnarandris.SemanticEditor.desktop /app/share/applications/${FLATPAK_ID}.desktop",
                 "sed -i \"s/^Icon=.*/Icon=${FLATPAK_ID}/\" /app/share/applications/${FLATPAK_ID}.desktop",
                 "install -Dm644 data/io.github.molnarandris.SemanticEditor.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml",
@@ -45,6 +46,10 @@
                 {
                     "type": "file",
                     "path": "../target/sdk/release/semantic-editor"
+                },
+                {
+                    "type": "file",
+                    "path": "../target/sdk/release/semantic-editor-mcp"
                 }
             ]
         }
