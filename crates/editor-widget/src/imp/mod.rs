@@ -743,6 +743,15 @@ impl SemEditor {
         true
     }
 
+    pub(crate) fn insert_blocks_after(&self, after: NodeId, blocks: Vec<model::BlockNode>) -> bool {
+        if !self.editor.borrow_mut().insert_blocks_after(after, blocks) {
+            return false;
+        }
+        self.goal_x.set(None);
+        self.after_jump();
+        true
+    }
+
     pub(crate) fn replace_each(
         &self,
         changes: Vec<(NodeId, Vec<model::BlockNode>)>,

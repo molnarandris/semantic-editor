@@ -57,7 +57,7 @@ and their own file formats. This editor tries to give you both:
   follow the text as you edit it.
 - **Chat with Claude** through your own [Claude Code](https://claude.com/claude-code)
   login (no API key). Claude reads the paper and can look things up on the web. It
-  can propose remarks, changes to blocks, the header or `refs.bib`, and one edit
+  can propose remarks, changes to blocks, new blocks, the header or `refs.bib`, and one edit
   repeated across the whole paper. Nothing changes until you press *Apply*, and every
   change can be undone.
 - **MCP:** Claude Code reads the paper open in the editor and proposes remarks and

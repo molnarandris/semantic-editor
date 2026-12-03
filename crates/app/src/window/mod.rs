@@ -341,7 +341,17 @@ impl Window {
         let (current, apply) = (Rc::downgrade(self), Rc::downgrade(self));
         let (header, set_header) = (Rc::downgrade(self), Rc::downgrade(self));
         let (file, set_file) = (Rc::downgrade(self), Rc::downgrade(self));
+        let insert = Rc::downgrade(self);
         self.chat.connect_changes(chat::ChangeHooks {
+            insert: Box::new(move |after, text| {
+                let Some(this) = insert.upgrade() else {
+                    return false;
+                };
+                this.apply_block_edit();
+                let blocks = typst_bridge::parse_blocks(text);
+                this.editor
+                    .insert_blocks_after(model::NodeId(after), blocks)
+            }),
             current: Box::new(move |block, to| {
                 let this = current.upgrade()?;
                 let doc = this.editor.document();

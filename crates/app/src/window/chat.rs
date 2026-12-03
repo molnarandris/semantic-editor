@@ -75,8 +75,12 @@ pub struct ChangeHooks {
     pub file: Box<FileText>,
     /// Replace a project file's text (path, text): whether it was.
     pub set_file: Box<SetFile>,
+    /// Add blocks of this Typst after a block: whether they were.
+    pub insert: Box<InsertBlocks>,
 }
 
+/// Add blocks of this Typst after a block (its id): whether they were.
+type InsertBlocks = dyn Fn(u64, &str) -> bool;
 /// A replacement's places in the paper now.
 type FindPlaces = dyn Fn(&[Pair]) -> Places;
 /// Shade a replacement's places in the paper (found again), and select
@@ -947,6 +951,9 @@ impl ChatPane {
                 chat::Part::Change { block, to, text } => {
                     view.append(&self.change(block, to, &text, header))
                 }
+                chat::Part::Insert { after, text } => {
+                    view.append(&self.insertion(after, &text, header))
+                }
                 chat::Part::Header { text } => view.append(&self.header_change(&text)),
                 chat::Part::File { path, text } => view.append(&self.file_change(&path, &text)),
                 chat::Part::Replace { about, pairs } => {
@@ -1109,6 +1116,68 @@ impl ChatPane {
             .child(&self.answer_editor(&current, None, None))
             .build();
         inner.append(&expander);
+        card
+    }
+
+    /// Blocks Claude proposes to add after block `after`, as a card: the
+    /// new text, Go There (to `after`) and Add.
+    fn insertion(&self, after: u64, text: &str, header: Option<&str>) -> gtk::Box {
+        let card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["card"])
+            .build();
+        let inner = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(4)
+            .margin_start(8)
+            .margin_end(8)
+            .margin_top(8)
+            .margin_bottom(4)
+            .build();
+        card.append(&inner);
+        inner.append(&self.answer_editor(text, None, header));
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let go = gtk::Button::builder()
+            .label("Go There")
+            .tooltip_text("Show Where It Goes")
+            .css_classes(["flat", "caption"])
+            .build();
+        let follow = self.follow.clone();
+        go.connect_clicked(move |_| {
+            if let Some(f) = follow.borrow().as_ref() {
+                f(Place::Block(model::NodeId(after)));
+            }
+        });
+        row.append(&go);
+        inner.append(&row);
+        let Some(hooks) = self.change_hooks.borrow().clone() else {
+            return card;
+        };
+        if (hooks.current)(after, None).is_none() {
+            go.set_visible(false);
+            row.append(&note("Its place is not in the paper."));
+            return card;
+        }
+        let add = gtk::Button::builder()
+            .label("Add")
+            .tooltip_text("Add It to the Paper Here")
+            .hexpand(true)
+            .halign(gtk::Align::End)
+            .css_classes(["caption"])
+            .build();
+        let text = text.to_string();
+        add.connect_clicked(move |add| {
+            let Some(row) = add.parent().and_downcast::<gtk::Box>() else {
+                return;
+            };
+            row.remove(add);
+            let done = match (hooks.insert)(after, &text) {
+                true => "Added (Undo takes it back).",
+                false => "Not added: its place is gone, or this is an old version.",
+            };
+            applied(&row, done);
+        });
+        row.append(&add);
         card
     }
 

@@ -766,6 +766,32 @@ impl Editor {
         true
     }
 
+    /// Put `blocks` right after block `after`, in its list (a block Claude
+    /// proposes to add), the caret at the start of the first. `after` is
+    /// left as it is.
+    pub fn insert_blocks_after(&mut self, after: NodeId, blocks: Vec<BlockNode>) -> bool {
+        if self.read_only || blocks.is_empty() {
+            return false;
+        }
+        let Some(place) = self.doc.place(after) else {
+            return false;
+        };
+        let mut fragment = Fragment::Blocks(blocks);
+        self.doc.adopt(&mut fragment);
+        let Fragment::Blocks(blocks) = fragment else {
+            return false;
+        };
+        let caret = self.doc.start_of(&blocks[0]);
+        let op = Op::Insert {
+            seq: place.seq(),
+            index: place.index + 1,
+            items: Items::Blocks(blocks),
+        };
+        self.anchor = None;
+        self.selected = None;
+        self.commit(vec![op], caret, Last::Other)
+    }
+
     /// Replace the document header. Consecutive edits are one undo step;
     /// the caret stays where it is.
     pub fn set_header(&mut self, header: &str) -> bool {

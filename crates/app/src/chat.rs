@@ -74,7 +74,8 @@ paragraph), name it and link the name to the id of its block: \
 The project's text files follow the paper, each between <file \
 path=\"…\"> and </file>. To propose something to the author, use the \
 tools: propose_remark (a note beside the paper, e.g. a mistake or a missing \
-step), propose_change (blocks replaced), propose_header (the paper's header, \
+step), propose_change (blocks replaced), propose_insert (new blocks added \
+after a block, e.g. a new lemma after a proof, which stays as it is), propose_header (the paper's header, \
 between /* header */ and /* end of header */), propose_file (refs.bib, the \
 bibliography, or another text file) and propose_replace (one edit in many \
 places, instead of a change per block). Each is checked, must compile with \
@@ -115,6 +116,11 @@ pub enum Part {
     Change {
         block: u64,
         to: Option<u64>,
+        text: String,
+    },
+    /// Add `text` (Typst blocks) right after block `after`, which stays.
+    Insert {
+        after: u64,
         text: String,
     },
     /// Replace the header by `text`.
@@ -192,6 +198,7 @@ pub fn markup(part: &Part) -> String {
             Some(to) => format!("#change(block: {block}, to: {to})[{text}]"),
             None => format!("#change(block: {block})[{text}]"),
         },
+        Part::Insert { after, text } => format!("#change(after: {after})[{text}]"),
         Part::Header { text } => format!("#change(header: true)[{}]", text.trim_end()),
         Part::Replace { about, pairs } => {
             let pairs: Vec<String> = pairs
@@ -263,6 +270,10 @@ fn change_call(s: &str) -> Option<(Part, usize)> {
         [("block", block)] => Part::Change {
             block: id(block)?,
             to: None,
+            text: without_block_comments(&text),
+        },
+        [("after", after)] => Part::Insert {
+            after: id(after)?,
             text: without_block_comments(&text),
         },
         [("block", block), ("to", to)] => Part::Change {
@@ -813,6 +824,9 @@ pub fn proposals(parts: &[Part]) -> Vec<(String, String)> {
                 to: Some(to),
                 text,
             } => Some((format!("#change(block: {block}, to: {to})"), text.clone())),
+            Part::Insert { after, text } => {
+                Some((format!("#change(after: {after})"), text.clone()))
+            }
             Part::Header { .. } => Some(("#change(header: true)".into(), "Text.".into())),
             _ => None,
         })
@@ -1106,6 +1120,10 @@ mod tests {
                 block: 5,
                 to: Some(7),
                 text: "#lemma[$f(x)$ with `code`.]".into(),
+            },
+            Part::Insert {
+                after: 6,
+                text: "#lemma[New.]".into(),
             },
             Part::Header {
                 text: "#let f = 1\n".into(),

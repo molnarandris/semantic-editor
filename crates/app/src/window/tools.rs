@@ -71,6 +71,18 @@ pub fn list() -> Value {
             ], &["block", "typst"]),
         },
         {
+            "name": "propose_insert",
+            "description": "Propose new blocks (a lemma, a paragraph, a remark in the \
+                text) added right after block `after`, in the same list (after a \
+                proof: after the proof, not inside it), which stays as it is. \
+                Checked to compile, then shown in your answer as a card; the \
+                author decides whether to add it.",
+            "inputSchema": schema(&[
+                ("after", "integer", "The id of the block they go after."),
+                ("typst", "string", "The new blocks' Typst, no /* block */ comments."),
+            ], &["after", "typst"]),
+        },
+        {
             "name": "propose_header",
             "description": "Propose a new header (the paper's imports, definitions and \
                 rules, between /* header */ and /* end of header */): the whole of \
@@ -263,6 +275,19 @@ impl Window {
                     },
                 )
                 .await
+            }
+            "propose_insert" => {
+                let after = block(args, "after")?;
+                let typst = text(args, "typst")?;
+                if typst.trim().is_empty() {
+                    return Err("Nothing to add: give the new text.".into());
+                }
+                self.check_range(after, None)?;
+                let part = Part::Insert {
+                    after,
+                    text: typst.to_string(),
+                };
+                self.propose(typst, None, part).await
             }
             "propose_header" => {
                 let header = text(args, "typst")?;

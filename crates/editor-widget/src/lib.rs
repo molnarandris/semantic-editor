@@ -444,6 +444,12 @@ impl SemEditor {
         self.imp().replace_blocks(block, last, blocks)
     }
 
+    /// Put `blocks` after block `after` in one undo step (an addition from
+    /// Claude, see [`model::Editor::insert_blocks_after`]) and show them.
+    pub fn insert_blocks_after(&self, after: NodeId, blocks: Vec<model::BlockNode>) -> bool {
+        self.imp().insert_blocks_after(after, blocks)
+    }
+
     /// Replace each block by its new blocks in one undo step (a replacement
     /// from Claude, see [`model::Editor::replace_each`]) and show the last:
     /// the blocks replaced.

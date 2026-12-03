@@ -3171,6 +3171,27 @@ fn change_from_claude() {
     assert_eq!(e.doc().blocks, before.blocks);
 }
 
+/// An addition from Claude goes after its block, which stays as it is
+/// (same id, same content); one undo step.
+#[test]
+fn addition_from_claude() {
+    let mut e = Editor::new(typst_free_doc());
+    let p = e.doc().blocks[0].id;
+    let before = e.doc().clone();
+    let mut other = Document::empty();
+    let t = other.text("A new lemma.");
+    let new = other.paragraph(vec![t]);
+    assert!(!e.insert_blocks_after(NodeId(9999), vec![new.clone()]));
+    assert!(e.insert_blocks_after(p, vec![new]));
+    let blocks = &e.doc().blocks;
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0], before.blocks[0]);
+    assert_eq!(e.caret().block, blocks[1].id);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(e.doc().blocks, before.blocks);
+}
+
 /// A change of several blocks (wrapping them into a definition) replaces
 /// them all in one step; a remark on a later one moves to the first id;
 /// a range out of order is refused.
