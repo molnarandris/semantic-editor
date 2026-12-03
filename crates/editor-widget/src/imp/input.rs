@@ -136,6 +136,7 @@ impl SemEditor {
                     popup.popdown();
                 }
                 imp.hide_selection_popup();
+                imp.drop_variant_popup();
                 obj.queue_draw();
             }
         });

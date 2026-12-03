@@ -9,6 +9,7 @@ mod popup;
 mod quote;
 mod selection_popup;
 mod spacing;
+mod variant_popup;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -258,6 +259,11 @@ pub struct SemEditor {
     sel_popup: RefCell<Option<gtk::Popover>>,
     sel_key: RefCell<Option<(CursorPath, CursorPath)>>,
     sel_timer: RefCell<Option<glib::SourceId>>,
+    /// The variants pop-up (see `variant_popup.rs`): it and its row of
+    /// buttons, the caret it is for and the wait before it shows.
+    var_popup: OnceCell<(gtk::Popover, gtk::Box)>,
+    var_key: RefCell<Option<CursorPath>>,
+    var_timer: RefCell<Option<glib::SourceId>>,
     /// Places shaded as remarks' ranges are (those of a replacement from
     /// Claude, while shown).
     pub(crate) places: RefCell<Vec<model::Anchor>>,
@@ -451,6 +457,10 @@ impl ObjectImpl for SemEditor {
         if let Some(popup) = self.sel_popup.take() {
             popup.unparent();
         }
+        self.hide_variant_popup();
+        if let Some((popup, _)) = self.var_popup.get() {
+            popup.unparent();
+        }
     }
 }
 
@@ -603,6 +613,7 @@ impl SemEditor {
         self.update_completions();
         self.restart_blink();
         self.update_selection_popup(false);
+        self.update_variant_popup();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
     }
 
@@ -621,6 +632,7 @@ impl SemEditor {
         self.update_completions();
         self.restart_blink();
         self.update_selection_popup(false);
+        self.update_variant_popup();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
     }
 
@@ -1144,6 +1156,7 @@ impl SemEditor {
                 if let Some(obj) = obj.upgrade() {
                     obj.queue_draw();
                     obj.imp().update_selection_popup(true);
+                    obj.imp().drop_variant_popup();
                 }
             });
         }

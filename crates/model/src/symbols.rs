@@ -201,16 +201,16 @@ pub fn typed_symbol(c: char) -> String {
     }
 }
 
-/// Symbols Tab cycles through right after one of them was typed (as
-/// TeXmacs's variant key), each group starting with what the keys give.
+/// Symbols Tab cycles through right after one of them (as TeXmacs's
+/// variant key), each group starting with what the keys give.
 const VARIANTS: &[&[&str]] = &[
     &["⋅", "×", "∗", "⋆", "∘", "⊗"],
     &["+", "⊕", "±"],
     &["-", "⊖", "∓"],
     &["=", "≡", "≈", "≃", "≅"],
     &["∼", "≈", "≃", "≅"],
-    &["<", "≺", "⊂", "◁"],
-    &[">", "≻", "⊃", "▷"],
+    &["<", "⟨", "≺", "⊂", "◁"],
+    &[">", "⟩", "≻", "⊃", "▷"],
     &["≤", "⩽", "≼", "⊆"],
     &["≥", "⩾", "≽", "⊇"],
     &["→", "↦", "⟶", "⇒"],
@@ -220,6 +220,13 @@ const VARIANTS: &[&[&str]] = &[
 /// group it starts.
 pub fn variants(sym: &str) -> Option<&'static [&'static str]> {
     VARIANTS.iter().find(|g| g[0] == sym).copied()
+}
+
+/// The variants of a symbol in a formula: the group it starts, else the
+/// first it is in (a `*` read from Typst is the star `∗`).
+pub fn variant_group(sym: &str) -> Option<&'static [&'static str]> {
+    let sym = if sym == "*" { "∗" } else { sym };
+    variants(sym).or_else(|| VARIANTS.iter().find(|g| g.contains(&sym)).copied())
 }
 
 /// Symbols that behave like letters: they can be the numerator or base

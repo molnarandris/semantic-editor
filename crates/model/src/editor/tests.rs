@@ -1555,8 +1555,9 @@ fn dotted_symbol_names() {
 
 /// `*` in a formula is a centred dot; Tab right after a symbol with
 /// variants steps through them (Shift+Tab back, around at the ends), the
-/// hint lists them. In an empty superscript `*` is the star. Once
-/// something else happened, Tab goes to the next slot as before.
+/// hint lists them: what the key gives first, the rest by how often the
+/// document uses them, kept while stepping. In an empty superscript `*` is
+/// the star. After any other char Tab goes to the next slot as before.
 #[test]
 fn tab_steps_through_symbol_variants() {
     let mut e = empty_display();
@@ -1572,23 +1573,35 @@ fn tab_steps_through_symbol_variants() {
     e.insert_text("b");
     assert_eq!(display_of(&e, 0), "a ⊗ b");
     assert!(!e.hint().contains("variant"));
-    // Pairs have variants too.
+    // Used once now: ⊗ comes right after the dot.
+    e.insert_text("*");
+    assert!(e.hint().starts_with("[⋅] ⊗ × ∗"), "{}", e.hint());
+    // Back after a symbol (moved there): Tab changes it too; a click
+    // in the pop-up picks one.
+    e.move_left();
+    e.move_right();
+    assert!(e.next_slot(false));
+    assert_eq!(display_of(&e, 0), "a ⊗ b ⊗");
+    assert!(e.set_variant(2));
+    assert_eq!(display_of(&e, 0), "a ⊗ b ×");
+    // Pairs have variants too; `<` has the chevron.
     let mut e = empty_display();
     e.insert_text("x<=");
     assert!(e.next_slot(false));
     assert_eq!(display_of(&e, 0), "x ⩽");
+    let mut e = empty_display();
+    e.insert_text("<");
+    assert!(e.next_slot(false));
+    assert_eq!(display_of(&e, 0), "⟨");
     // `x^*`: the star.
     let mut e = empty_display();
     e.insert_text("x^*");
     assert!(display_of(&e, 0).contains('∗'), "{}", display_of(&e, 0));
     assert!(e.next_slot(false));
     assert!(display_of(&e, 0).contains('⋆'), "{}", display_of(&e, 0));
-    // Moved away: Tab is the next slot again.
+    // After a letter: Tab is the next slot.
     let mut e = empty_display();
-    e.insert_text("a/");
-    e.insert_text("1+");
-    e.move_left();
-    e.move_right();
+    e.insert_text("a/b");
     let before = display_of(&e, 0);
     e.next_slot(false);
     assert_eq!(display_of(&e, 0), before);

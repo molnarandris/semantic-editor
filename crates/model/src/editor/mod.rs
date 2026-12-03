@@ -154,18 +154,18 @@ pub struct Editor {
     /// Every numbered block's number as last rendered ("3", "2.1"), for
     /// references by number (`@Eq. 26`); set by the widget.
     numbers: HashMap<NodeId, String>,
-    /// The symbol just typed in a formula and its variants: Tab steps
-    /// through them while nothing else was edited.
+    /// The variants offered for a symbol just typed or changed, in their
+    /// order then (kept while nothing else is edited).
     variant: Option<Variant>,
 }
 
-/// A symbol just typed, with the variants Tab cycles through.
+/// A symbol just typed or changed, with the variants offered for it.
 #[derive(Clone, Debug)]
 struct Variant {
     node: NodeId,
     /// The editor's edit count right after it was typed (or changed).
     edits: u64,
-    group: &'static [&'static str],
+    group: Vec<&'static str>,
     index: usize,
 }
 
