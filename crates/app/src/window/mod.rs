@@ -487,11 +487,7 @@ impl Window {
                     this.editor.set_remark_resolved(id, resolved)
                 }
                 RemarkAction::Delete(id) => this.editor.delete_remark(id),
-                RemarkAction::FollowRef(label) => {
-                    if this.editor.follow_ref(&label) {
-                        this.editor.grab_focus();
-                    }
-                }
+                RemarkAction::FollowRef(label) => this.go_to_place(chat::Place::Label(label)),
                 RemarkAction::FollowBlock(id) => this.go_to_place(chat::Place::Block(id)),
             }
         });
@@ -727,7 +723,11 @@ impl Window {
     /// block, or a block by its id, as the outline goes to a heading.
     fn go_to_place(&self, place: chat::Place) {
         let found = match place {
-            chat::Place::Label(label) => self.editor.follow_ref(&label),
+            // An unlabelled block by its hidden number label.
+            chat::Place::Label(label) => match editor_widget::number_label_block(&label) {
+                Some(id) => self.editor.go_to_block(id),
+                None => self.editor.follow_ref(&label),
+            },
             chat::Place::Block(id) => self.editor.go_to_block(id),
         };
         if found {

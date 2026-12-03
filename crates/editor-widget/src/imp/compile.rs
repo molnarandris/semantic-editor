@@ -131,10 +131,16 @@ impl SemEditor {
             .into_iter()
             .map(|(label, block)| (label, label_kind(&block.kind).to_string()))
             .collect();
-        jobs::resolvable(&ed.doc().blocks, &submitted)
+        let kind = |label: &str| match jobs::number_label_block(label) {
+            Some(id) => ed.doc().block(id).map(|b| label_kind(&b.kind).to_string()),
+            None => kinds.get(label).cloned(),
+        };
+        // Unlabelled numbered blocks too, by their hidden labels: Claude
+        // refers to them so in an answer.
+        jobs::resolvable(&jobs::with_number_labels(&ed.doc().blocks), &submitted)
             .into_iter()
             .map(|(label, element, target)| jobs::Outside {
-                kind: kinds.get(label.as_str()).cloned().unwrap_or_default(),
+                kind: kind(&label).unwrap_or_default(),
                 label,
                 element,
                 target,

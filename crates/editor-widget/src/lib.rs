@@ -8,7 +8,7 @@ mod imp;
 mod jobs;
 
 pub use imp::DEFAULT_ZOOM;
-pub use jobs::Outside;
+pub use jobs::{Outside, number_label_block};
 
 /// The compile errors of Typst `text` (blocks, as Claude proposes them)
 /// with `header` in force and references to the paper's labels `outside`
@@ -16,12 +16,21 @@ pub use jobs::Outside;
 /// compiles every block): run it off the main thread.
 pub fn check_typst(text: &str, header: &str, outside: &[Outside]) -> Vec<String> {
     let doc = typst_bridge::import_typ(text);
+    // A hidden number label (Claude's way to refer to an unlabelled block)
+    // that is not one: shown red, not an error, so said here.
+    let mut errors: Vec<String> = jobs::refs_of(&doc.blocks)
+        .into_iter()
+        .filter(|l| jobs::number_label_block(l).is_some())
+        .filter(|l| !outside.iter().any(|o| o.label == *l))
+        .map(|l| {
+            format!("@{l}: no numbered block (theorem, section, numbered equation…) has that id")
+        })
+        .collect();
     let sources = jobs::Sources {
         outside,
         ..jobs::Sources::default()
     };
     let mut world = typst_bridge::BridgeWorld::new();
-    let mut errors = vec![];
     for job in jobs::check_jobs(&doc.blocks, header, sources) {
         let (src, _) = typst_bridge::block_document(&job.around, &job.snippet, CHECK_WIDTH_PT);
         if let Err(e) = typst_bridge::compile(&mut world, &src) {

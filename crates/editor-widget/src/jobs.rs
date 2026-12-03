@@ -149,6 +149,15 @@ fn refs_in(block: &BlockNode, out: &mut Vec<String>) {
     }
 }
 
+/// The labels referenced in `blocks`, once each.
+pub fn refs_of(blocks: &[BlockNode]) -> Vec<String> {
+    let mut out = vec![];
+    for block in blocks {
+        refs_in(block, &mut out);
+    }
+    out
+}
+
 /// The labels attached in a block (nested blocks and raw Typst too).
 fn all_labels_in(block: &BlockNode, out: &mut Vec<String>) {
     if !block.label.is_empty() {
@@ -1315,6 +1324,10 @@ mod tests {
         assert!(errors.iter().any(|e| e.contains("foo")), "{errors:?}");
         assert_eq!(check("#foo()", "#let foo() = [F]"), Vec::<String>::new());
         assert_eq!(check("See @nowhere.", ""), Vec::<String>::new());
+        // But a block referred to by a number label it does not have is
+        // said (Claude's wrong id).
+        let errors = check("See @sem-number-5.", "");
+        assert!(errors.iter().any(|e| e.contains("sem-number-5")), "{errors:?}");
         let numbered = "= One\n\n$ a $ <eq:a>\n\n= Two\n\n$ b $ <eq:b>\n\nBy @eq:a.";
         assert_eq!(
             check(numbered, "#set math.equation(numbering: \"(1)\")"),

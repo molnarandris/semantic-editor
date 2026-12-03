@@ -519,6 +519,7 @@ impl SemEditor {
                     .borrow()
                     .iter()
                     .filter(|o| o.label.contains(typed.as_str()))
+                    .filter(|o| jobs::number_label_block(&o.label).is_none())
                     .map(|o| {
                         let n: Vec<String> = o.target.value.iter().map(i64::to_string).collect();
                         Completion::plain(o.label.clone(), format!("{} {}", o.kind, n.join(".")))

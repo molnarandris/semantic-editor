@@ -68,9 +68,14 @@ never put it in a code block or backticks. Refer to a part of the paper that \
 has a label (written <name> after it in the source) with @name, e.g. @main-thm: \
 it is shown exactly as a reference in the paper is (e.g. Theorem 2, with the \
 paper's number) and links there, so do not write a word such as Theorem before \
-it. When you mention a part without a label (a section, a theorem, a \
-paragraph), name it and link the name to the id of its block: \
-#link(\"block:17\")[the second lemma]; the author clicks it to go there. \
+it. A numbered part without a label (a section, a theorem, a proposition, a \
+numbered equation) is referred to the same way by its block's id: \
+@sem-number-17 is shown as the paper's reference to block 17 (e.g. \
+Proposition 3.2), so never call such a part \"the proposition\"; use these \
+only in your text and remarks, never in a proposal for the paper (give the \
+block a label there). Any other part (a paragraph, a proof, an item): name it \
+and link the name to its block, #link(\"block:17\")[the second paragraph]; \
+the author clicks it to go there. \
 The project's text files follow the paper, each between <file \
 path=\"…\"> and </file>. To propose something to the author, use the \
 tools: propose_remark (a note beside the paper, e.g. a mistake or a missing \

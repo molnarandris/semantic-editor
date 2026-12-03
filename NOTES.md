@@ -242,6 +242,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   D-Bus call answers when done) and then put the same `#change(…)[…]` markup into the
   answer being written (`ChatPane::propose`), so cards, history and the final check
   are unchanged; outside an answer it shows as one "From Claude Code".
+- **Claude cites unlabelled numbered blocks by the hidden number labels**
+  (`@sem-number-N`): the chat's labels (`outside_labels`) include them, completions
+  leave them out, proposals for the paper may not use them, and `check_typst` says
+  when one names no numbered block (missing refs are otherwise only red).
 - **Remark quotations are cut from the blocks' textures** (`imp/quote.rs`), so the
   lines are the paper's.
 - **No widget-tree changes inside a focus handler**: removing the widget losing focus

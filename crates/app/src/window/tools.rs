@@ -393,6 +393,17 @@ impl Window {
         header: Option<&str>,
         part: Part,
     ) -> Result<String, String> {
+        // The hidden number labels are the app's, on screen only.
+        let paper = !matches!(part, Part::Remark { .. });
+        if paper
+            && (typst.contains("sem-number-") || header.is_some_and(|h| h.contains("sem-number-")))
+        {
+            return Err(
+                "@sem-number-N is only for your text and remarks: in the paper, \
+                refer by a label (propose one for the block)."
+                    .into(),
+            );
+        }
         let errors = self.compile_errors(typst, header).await;
         if !errors.is_empty() {
             return Err(format!(
