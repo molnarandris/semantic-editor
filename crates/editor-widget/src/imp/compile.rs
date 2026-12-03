@@ -62,8 +62,10 @@ impl SemEditor {
                     targets: &v.targets,
                 })
                 .collect();
+            // Unlabelled numbered blocks report their numbers too (for
+            // references by number).
             jobs::stale_blocks_editing(
-                &ed.doc().blocks,
+                &jobs::with_number_labels(&ed.doc().blocks),
                 &ed.doc().header,
                 &ed.doc().files,
                 self.show_code.get(),

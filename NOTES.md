@@ -66,6 +66,10 @@ commit messages say what changed and why).
   they are at the target (`LabelTarget::before`; the state is updated inside
   the figure, so at its location it is the value before the step) and the
   stand-in sets them first.
+- Numbers of unlabelled headings, equations and environments (for references
+  by number): the rendered copy gives each a hidden `<sem-number-ID>` label
+  (`jobs::with_number_labels`), so the same label report covers them. Never
+  saved or exported; the block's real label is made only when it is referenced.
 - ctheorems 2.0.0 restate: `thm-restate` shows entries of the `thm-stored`
   state, which every theorem adds to; it filters by keys (supplement, name),
   not labels. The block gets a hidden copy of each earlier block whose args say

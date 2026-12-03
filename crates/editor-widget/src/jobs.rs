@@ -57,6 +57,35 @@ pub struct Job {
     pub start: Option<CounterState>,
 }
 
+/// The prefix of the hidden label an unlabelled numbered block gets in the
+/// Typst rendered (never saved or exported): `<sem-number-42>` for block
+/// 42, so its number is reported like a labelled block's.
+pub const NUMBER_LABEL: &str = "sem-number-";
+
+/// `blocks` with a hidden label (see [`NUMBER_LABEL`]) on every heading,
+/// display formula and environment without one, at any depth.
+pub fn with_number_labels(blocks: &[BlockNode]) -> Vec<BlockNode> {
+    fn add(blocks: &mut [BlockNode]) {
+        for block in blocks {
+            if block.label.is_empty() && block.kind.labelable() {
+                block.label = format!("{NUMBER_LABEL}{}", block.id.0);
+            }
+            if let Some(body) = block.kind.body_mut() {
+                add(body);
+            }
+        }
+    }
+    let mut blocks = blocks.to_vec();
+    add(&mut blocks);
+    blocks
+}
+
+/// The block a hidden number label (see [`NUMBER_LABEL`]) is on.
+pub fn number_label_block(label: &str) -> Option<NodeId> {
+    let id = label.strip_prefix(NUMBER_LABEL)?.parse().ok()?;
+    Some(NodeId(id))
+}
+
 /// The labels defined in a block (nested blocks too), each with the Typst
 /// code of an invisible element like the one labelled, to stand in for it
 /// in blocks that reference it.
@@ -1078,6 +1107,80 @@ mod tests {
     /// With the compiler: references render once their targets reported,
     /// also to a later block; a missing label shows red instead of failing.
     /// Also references in raw Typst. Every render compiles, the stand-ins resolve the references.
+    #[test]
+    fn unlabelled_blocks_report_their_numbers() {
+        let mut d = Document::empty();
+        let (a, x, y, t) = (d.text("A"), d.ident("x"), d.ident("y"), d.text("Claim."));
+        let heading = d.heading(1, vec![a]);
+        let eq1 = d.display(vec![x]);
+        let claim = d.paragraph(vec![t]);
+        let eq2 = d.display(vec![y]);
+        let lemma = d.env("lemma", vec![claim, eq2]);
+        let ids = [heading.id, eq1.id, lemma.id];
+        let inner = lemma.kind.body().unwrap()[1].id;
+        d.blocks = vec![heading, eq1, lemma];
+        let blocks = with_number_labels(&d.blocks);
+        assert!(d.blocks.iter().all(|b| b.label.is_empty()), "only a copy");
+        let header = "#set heading(numbering: \"1.1\")\n\
+            #set math.equation(numbering: \"(1)\")\n\
+            #let lemma(body) = figure(kind: \"lemma\", supplement: [Lemma], body)\n";
+        let (tx, rx) = mpsc::channel();
+        let worker = Worker::spawn(None, move |r| tx.send(r).unwrap());
+        let mut views: Vec<View> = vec![];
+        for _ in 0..10 {
+            views.resize_with(blocks.len(), View::default);
+            let jobs = stale_blocks(&blocks, header, false, &submitted(&views));
+            if jobs.is_empty() {
+                break;
+            }
+            for job in &jobs {
+                views[job.index] = View {
+                    around: job.around.clone(),
+                    snippet: job.snippet.clone(),
+                    map: job.map.clone(),
+                    start: job.start.clone(),
+                    ..Default::default()
+                };
+                worker.submit(CompileJob {
+                    block: model::NodeId(job.index as u64),
+                    generation: 1,
+                    around: job.around.clone(),
+                    snippet: job.snippet.clone(),
+                    map: job.map.clone(),
+                    width_pt: 300.0,
+                    pixel_per_pt: 1.0,
+                    persist: false,
+                    transient: false,
+                });
+            }
+            for _ in &jobs {
+                let r = rx.recv_timeout(Duration::from_secs(120)).unwrap();
+                let i = r.block.0 as usize;
+                let rendered = r.outcome.unwrap_or_else(|e| panic!("block {i}: {e:?}"));
+                views[i].end = rendered.end_state.or_else(|| job_start(&jobs, i));
+                views[i].targets = rendered.targets;
+            }
+        }
+        let numbers: HashMap<NodeId, (String, Vec<i64>)> = views
+            .iter()
+            .flat_map(|v| &v.targets)
+            .filter_map(|t| {
+                Some((
+                    number_label_block(&t.label)?,
+                    (t.counter.clone(), t.value.clone()),
+                ))
+            })
+            .collect();
+        let eq = "counter(math.equation)".to_string();
+        assert_eq!(numbers[&ids[0]], ("counter(heading)".into(), vec![1]));
+        assert_eq!(numbers[&ids[1]], (eq.clone(), vec![1]));
+        assert_eq!(
+            numbers[&ids[2]],
+            ("counter(figure.where(kind: \"lemma\"))".into(), vec![1])
+        );
+        assert_eq!(numbers[&inner], (eq, vec![2]), "nested in the lemma");
+    }
+
     #[test]
     fn references_resolve_through_reports() {
         let mut d = Document::empty();
