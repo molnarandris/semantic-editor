@@ -2666,6 +2666,48 @@ fn selection_across_blocks_stops_at_the_caret() {
     e.doc().check_invariants().unwrap();
 }
 
+/// `_` typed over selected text makes it emphasised (`_word_`), `*` strong,
+/// formulas inside included; the caret after it, typing goes on there. One
+/// undo step.
+#[test]
+fn markup_typed_over_a_selection_wraps_it() {
+    let mut e = Editor::default();
+    e.insert_text("hello world");
+    select_with(&mut e, |e| {
+        for _ in 0..5 {
+            e.move_left();
+        }
+    });
+    e.insert_text("_");
+    assert_eq!(texts(&e), ["hello _world_"]);
+    e.insert_text("!");
+    assert_eq!(texts(&e), ["hello _world_!"]);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(texts(&e), ["hello _world_"]);
+    assert!(e.undo());
+    assert_eq!(texts(&e), ["hello world"]);
+    // Bold, around a formula.
+    let mut e = Editor::default();
+    e.insert_text("ab $x$ cd");
+    let block = e.doc().blocks[0].id;
+    e.set_caret(CursorPath {
+        block,
+        path: vec![Step::Index(0)],
+        offset: 1,
+    });
+    select_with(&mut e, |e| {
+        e.set_caret(CursorPath {
+            block,
+            path: vec![Step::Index(2)],
+            offset: 2,
+        })
+    });
+    e.insert_text("*");
+    assert_eq!(texts(&e), ["a*b $ c*d"]);
+    e.doc().check_invariants().unwrap();
+}
+
 /// Range selections: Backspace deletes them, typing replaces them, Esc
 /// cancels them; one undo step brings the text back.
 #[test]

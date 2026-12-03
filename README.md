@@ -35,6 +35,7 @@ and their own file formats. This editor tries to give you both:
 
 - **Text:** paragraphs, headings, *emphasis* and **strong**, lists, links, footnotes,
   and any Typst call with a content body (`#underline[…]`, your own `#note[…]`).
+  `_` or `*` typed over a selection makes it emphasised or bold.
 - **Theorems and proofs** from your header's own functions (`#lemma[…]`), or from
   ctheorems, with titles, nesting and numbering.
 - **Formulas:** inline and display, numbered, multi-line with `&`. Fractions, scripts,

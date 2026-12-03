@@ -59,6 +59,16 @@ impl Editor {
                     end,
                 });
             }
+            // `_` or `*` over text: it becomes emphasised or strong.
+            Some(_) if let Some(name) = s.chars().next().and_then(markup_call) => {
+                if self.wrap_selection(name) {
+                    for c in s.chars().skip(1) {
+                        self.input_char(c);
+                    }
+                    return true;
+                }
+                changed |= self.delete_range();
+            }
             Some(_) => changed |= self.delete_range(),
             None => self.anchor = None,
         }
@@ -66,6 +76,46 @@ impl Editor {
             changed |= self.input_char(c);
         }
         changed
+    }
+
+    /// Put the selected text (and formulas, calls…) in a call `name`
+    /// (`_` typed over `word`: `_word_`), the caret after it. One undo
+    /// step. `false` (nothing changed) unless the selection is in text.
+    fn wrap_selection(&mut self, name: &str) -> bool {
+        let Some(mut fragment @ Fragment::Inlines(_)) = self.selection_fragment() else {
+            return false;
+        };
+        if !self.delete_range() {
+            return false;
+        }
+        self.doc.adopt(&mut fragment);
+        let Fragment::Inlines(body) = fragment else {
+            return true;
+        };
+        let node = self.doc.inline_call(name, "", body);
+        let Some(pos) = self.text_pos() else {
+            return true;
+        };
+        let (i, c, len) = (pos.inline, pos.offset, pos.len);
+        let tail: String = pos.chars()[c..].iter().collect();
+        let (text_id, owner) = (pos.inlines[i].id, pos.owner);
+        let after = pos.at(i + 2, 0);
+        let mut ops = vec![];
+        if len > c {
+            ops.push(Op::Delete {
+                seq: Seq::Text(text_id),
+                index: c,
+                count: len - c,
+            });
+        }
+        let rest = self.doc.text(&tail);
+        ops.push(Op::Insert {
+            seq: Seq::Inlines(owner),
+            index: i + 1,
+            items: Items::Inlines(vec![node, rest]),
+        });
+        self.commit(ops, after, Last::Chained);
+        true
     }
 
     pub(super) fn input_char(&mut self, c: char) -> bool {
@@ -1754,4 +1804,13 @@ pub(super) fn env_name(chars: &[char]) -> Option<String> {
             .iter()
             .all(|&c| c.is_alphanumeric() || c == '_' || c == '-');
     ok.then(|| name.iter().collect())
+}
+
+/// The call a markup char makes in text: `_` emphasis, `*` strong.
+fn markup_call(c: char) -> Option<&'static str> {
+    match c {
+        '_' => Some("emph"),
+        '*' => Some("strong"),
+        _ => None,
+    }
 }
