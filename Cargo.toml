@@ -24,3 +24,9 @@ sourceview5 = "0.11"
 tiny-skia = "0.12"
 # The bracket classes Typst pairs by (`typst::utils::default_math_class`).
 unicode-math-class = "0.1"
+
+# Dependencies (Typst above all) keep only line tables in debug builds: every
+# test, bench and example binary links them, and full debug info made each one
+# ~650 MB. Our own crates keep full debug info.
+[profile.dev.package."*"]
+debug = "line-tables-only"
