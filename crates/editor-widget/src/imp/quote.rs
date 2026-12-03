@@ -45,8 +45,17 @@ impl SemEditor {
     /// What the selection's quotation shows.
     fn selection_quoted(&self) -> Option<Quoted> {
         let ed = self.editor.borrow();
-        if let model::SelRange::Blocks { start, end } = ed.selection()? {
-            return Some(Quoted::Blocks(start, end.checked_sub(1)?));
+        if let model::SelRange::Blocks { parent, start, end } = ed.selection()? {
+            let last = end.checked_sub(1)?;
+            if parent.is_none() {
+                return Some(Quoted::Blocks(start, last));
+            }
+            // Blocks inside a proof: from the first one's start to the
+            // last one's end.
+            let doc = ed.doc();
+            let blocks = doc.siblings(parent)?;
+            let first = doc.start_of(blocks.get(start)?);
+            return Some(Quoted::Range(first, doc.end_of(blocks.get(last)?)));
         }
         let (first, last) = ed.selection_bounds()?;
         Some(Quoted::Range(first, last))

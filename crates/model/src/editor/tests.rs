@@ -2333,6 +2333,70 @@ fn select_with(e: &mut Editor, mut moves: impl FnMut(&mut Editor)) {
     e.set_anchor(anchor);
 }
 
+/// Across blocks inside a proof (over a display formula): the blocks of
+/// the proof's body, not the whole proof.
+#[test]
+fn selection_across_blocks_in_a_proof() {
+    let mut d = Document::empty();
+    let t = d.text("Before");
+    let before = d.paragraph(vec![t]);
+    let t = d.text("one");
+    let one = d.paragraph(vec![t]);
+    let y = d.ident("y");
+    let disp = d.display(vec![y]);
+    let t = d.text("two");
+    let two = d.paragraph(vec![t]);
+    let t = d.text("three");
+    let three = d.paragraph(vec![t]);
+    let proof = d.env("proof", vec![one, disp, two, three]);
+    let env = proof.id;
+    d.blocks = vec![before, proof];
+    let mut e = Editor::new(d);
+    let body = |e: &Editor| e.doc().blocks[1].kind.body().unwrap().clone();
+    let select = |e: &mut Editor, from: CursorPath, to: CursorPath| {
+        e.set_caret(to);
+        e.set_anchor(from);
+    };
+    let (from, to) = (e.doc().start_of(&body(&e)[0]), e.doc().end_of(&body(&e)[2]));
+    select(&mut e, from, to);
+    assert_eq!(
+        e.selection(),
+        Some(SelRange::Blocks {
+            parent: Some(env),
+            start: 0,
+            end: 3
+        })
+    );
+    let ids: Vec<NodeId> = body(&e)[..3].iter().map(|b| b.id).collect();
+    assert_eq!(e.selected_blocks(), Some(ids));
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["Before", "#proof[three]"]);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(texts(&e), ["Before", "#proof[one|$$|two|three]"]);
+    // The whole body deleted: an empty paragraph stays.
+    let (from, to) = (e.doc().start_of(&body(&e)[0]), e.doc().end_of(&body(&e)[3]));
+    select(&mut e, from, to);
+    assert!(e.backspace());
+    assert_eq!(texts(&e), ["Before", "#proof[]"]);
+    e.doc().check_invariants().unwrap();
+    // From before the proof into it: whole top-level blocks.
+    assert!(e.undo());
+    let (from, to) = (
+        e.doc().start_of(&e.doc().blocks[0]),
+        e.doc().end_of(&body(&e)[0]),
+    );
+    select(&mut e, from, to);
+    assert_eq!(
+        e.selection(),
+        Some(SelRange::Blocks {
+            parent: None,
+            start: 0,
+            end: 2
+        })
+    );
+}
+
 /// Range selections: Backspace deletes them, typing replaces them, Esc
 /// cancels them; one undo step brings the text back.
 #[test]
@@ -2402,7 +2466,11 @@ fn range_selections() {
     });
     assert!(matches!(
         e.selection(),
-        Some(SelRange::Blocks { start: 1, end: 3 })
+        Some(SelRange::Blocks {
+            parent: None,
+            start: 1,
+            end: 3
+        })
     ));
     e.backspace();
     assert_eq!(texts(&e), ["one"]);

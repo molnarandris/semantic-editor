@@ -67,7 +67,7 @@ impl Editor {
                 start,
                 end,
             } => self.delete_inlines(block, owner, &prefix, start, end),
-            SelRange::Blocks { start, end } => self.delete_blocks(start, end),
+            SelRange::Blocks { parent, start, end } => self.delete_blocks(parent, start, end),
         }
     }
 
@@ -139,22 +139,28 @@ impl Editor {
     /// Delete top-level blocks `start..end`; an emptied document gets an
     /// empty paragraph. The caret goes to the start of the block after them,
     /// else to the end of the block before.
-    fn delete_blocks(&mut self, start: usize, end: usize) -> bool {
-        let n = self.doc.blocks.len();
+    fn delete_blocks(&mut self, parent: Option<NodeId>, start: usize, end: usize) -> bool {
+        let Some(blocks) = self.doc.siblings(parent) else {
+            return false;
+        };
+        let seq = match parent {
+            None => Seq::Blocks,
+            Some(env) => Seq::Body(env),
+        };
         let mut ops = vec![Op::Delete {
-            seq: Seq::Blocks,
+            seq: seq.clone(),
             index: start,
             count: end - start,
         }];
-        let after = if end < n {
-            self.doc.start_of(&self.doc.blocks[end])
+        let after = if end < blocks.len() {
+            self.doc.start_of(&blocks[end])
         } else if start > 0 {
-            self.doc.end_of(&self.doc.blocks[start - 1])
+            self.doc.end_of(&blocks[start - 1])
         } else {
             let para = self.doc.paragraph(vec![]);
             let after = cursor(para.id, vec![Step::Index(0)], 0);
             ops.push(Op::Insert {
-                seq: Seq::Blocks,
+                seq,
                 index: 0,
                 items: Items::Blocks(vec![para]),
             });

@@ -113,7 +113,8 @@ Then the planned features:
 - Branches (parallel versions), saving a copy without history.
 - Footnote texts listed at the end, the paragraph showing only the number.
 - Tables (2D arguments); `lr` around a selection; precise
-  cross-paragraph selections; Ctrl+B/I on a selection.
+  cross-paragraph selections, so parts of equations can be copied (`$ … $` closed
+  around them); Ctrl+B/I on a selection.
 - Editing a call's arguments after typing them; functions from packages.
 - Explicit item numbers and wide lists on import; numbered references to raw
   environments (custom figure kinds); files named by an included `.typ` or paths

@@ -155,7 +155,8 @@ structure as soon as it is unambiguous.
   clicking. `@` starts a reference with completion of labels and bibliography keys;
   Ctrl+click follows it, Alt+← goes back. Jumps land a third down the view.
 - **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces (whole
-  blocks across blocks). Copy writes Typst as the export does; paste reads Typst.
+  blocks across blocks, within the innermost environment both ends are in: inside
+  a proof, over a display formula, only those blocks of the proof). Copy writes Typst as the export does; paste reads Typst.
   A whole inline formula (`$…$`) pasted into a formula goes in without its dollars.
 
 ## Files

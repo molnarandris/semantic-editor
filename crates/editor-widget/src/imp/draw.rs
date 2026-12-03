@@ -120,27 +120,14 @@ impl SemEditor {
     /// The selected range, under the text: a band per line from the first
     /// to the last selected position on it; whole blocks entirely.
     pub(super) fn snapshot_selection(&self, snapshot: &gtk::Snapshot, x0: f64, scroll: f64) {
-        let zoom = self.zoom.get();
         let color = gdk::RGBA::new(0.21, 0.52, 0.89, 0.25);
-        let ed = self.editor.borrow();
-        let tops = self.block_tops();
-        if let Some(model::SelRange::Blocks { start, end }) = ed.selection() {
-            let views = self.views.borrow();
-            for i in start..end {
-                let (Some(&top), Some(view)) = (tops.get(i), views.get(i)) else {
-                    continue;
-                };
-                let w = self.page_width_pt.get() * zoom;
-                let rect = graphene::Rect::new(
-                    x0 as f32,
-                    (top - scroll) as f32,
-                    w as f32,
-                    (view.height_pt() * zoom) as f32,
-                );
+        if let Some(rects) = self.selected_block_rects(x0, scroll) {
+            for rect in rects {
                 snapshot.append_color(&color, &rect);
             }
             return;
         }
+        let ed = self.editor.borrow();
         let Some((first, last)) = ed.selection_bounds() else {
             return;
         };
@@ -199,6 +186,23 @@ impl SemEditor {
             );
             snapshot.append_color(&bar, &rect);
         }
+    }
+
+    /// A page-wide rectangle per selected whole block (inside a proof too),
+    /// in widget coordinates; `None` unless whole blocks are selected.
+    pub(super) fn selected_block_rects(&self, x0: f64, scroll: f64) -> Option<Vec<graphene::Rect>> {
+        let ids = self.editor.borrow().selected_blocks()?;
+        let width = self.page_width_pt.get() * self.zoom.get();
+        let rects = ids.into_iter().filter_map(|id| {
+            let (top, height) = self.block_extent(id)?;
+            Some(graphene::Rect::new(
+                x0 as f32,
+                (top - scroll) as f32,
+                width as f32,
+                height as f32,
+            ))
+        });
+        Some(rects.collect())
     }
 
     /// The vertical span (top, height) of `rects`, if any.

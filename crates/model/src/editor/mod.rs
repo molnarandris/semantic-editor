@@ -810,6 +810,16 @@ impl Editor {
         (!empty).then_some(range)
     }
 
+    /// The ids of the whole blocks selected (see [`SelRange::Blocks`]);
+    /// `None` for any other selection or none.
+    pub fn selected_blocks(&self) -> Option<Vec<NodeId>> {
+        let SelRange::Blocks { parent, start, end } = self.selection()? else {
+            return None;
+        };
+        let blocks = self.doc.siblings(parent)?.get(start..end)?;
+        Some(blocks.iter().map(|b| b.id).collect())
+    }
+
     /// The two ends of the selected range as caret positions in one block
     /// (to draw it: every position between them is selected); `None` for
     /// whole blocks or no range.
@@ -898,8 +908,8 @@ impl Editor {
         });
         Some(match (range, self.selection()) {
             (Some(range), _) => range,
-            (None, Some(SelRange::Blocks { start, .. })) => {
-                Anchor::Block(self.doc.blocks[start].id)
+            (None, Some(SelRange::Blocks { parent, start, .. })) => {
+                Anchor::Block(self.doc.siblings(parent)?.get(start)?.id)
             }
             (None, _) => {
                 let top = self.doc.top_index(self.caret.block)?;
@@ -1078,8 +1088,8 @@ impl Editor {
                 }
                 Fragment::Inlines(out)
             }
-            SelRange::Blocks { start, end } => {
-                Fragment::Blocks(self.doc.blocks.get(start..end)?.to_vec())
+            SelRange::Blocks { parent, start, end } => {
+                Fragment::Blocks(self.doc.siblings(parent)?.get(start..end)?.to_vec())
             }
         })
     }

@@ -114,25 +114,9 @@ impl SemEditor {
     fn selection_top(&self) -> Option<graphene::Rect> {
         let scroll = self.scroll();
         let x0 = self.page_x(self.obj().width() as f64);
-        let selection = self.editor.borrow().selection()?;
-        let rects = match selection {
-            model::SelRange::Blocks { start, end } => {
-                let zoom = self.zoom.get();
-                let tops = self.block_tops();
-                let views = self.views.borrow();
-                (start..end)
-                    .filter_map(|i| {
-                        let (top, view) = (tops.get(i)?, views.get(i)?);
-                        Some(graphene::Rect::new(
-                            x0 as f32,
-                            (top - scroll) as f32,
-                            (self.page_width_pt.get() * zoom) as f32,
-                            (view.height_pt() * zoom) as f32,
-                        ))
-                    })
-                    .collect()
-            }
-            _ => {
+        let rects = match self.selected_block_rects(x0, scroll) {
+            Some(rects) => rects,
+            None => {
                 let (first, last) = self.editor.borrow().selection_bounds()?;
                 self.range_rects(&first, &last, x0, scroll)
             }

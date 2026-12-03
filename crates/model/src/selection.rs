@@ -12,8 +12,14 @@ pub struct Selection {
 /// A normalized, ordered selection range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SelRange {
-    /// Whole top-level blocks `start..end` (by index).
-    Blocks { start: usize, end: usize },
+    /// Whole blocks `start..end` (by index) of the innermost block list
+    /// both ends are in: an environment's body (`parent`) or the
+    /// document's (`None`).
+    Blocks {
+        parent: Option<NodeId>,
+        start: usize,
+        end: usize,
+    },
     /// Chars `start..end` of one text inline or raw block at `path`.
     Text {
         block: NodeId,
@@ -73,11 +79,7 @@ impl Selection {
             return None;
         }
         if a.block != h.block {
-            let (i, j) = (doc.top_index(a.block)?, doc.top_index(h.block)?);
-            return Some(SelRange::Blocks {
-                start: i.min(j),
-                end: i.max(j) + 1,
-            });
+            return common_blocks(doc, a.block, h.block);
         }
         let block_id = a.block;
         let block = doc.block(block_id)?;
@@ -168,6 +170,29 @@ impl Selection {
             end: ea.max(eh),
         })
     }
+}
+
+/// The whole blocks from block `a` to block `b`: in the innermost block
+/// list holding both (a proof's body when both are in the proof), each
+/// end's block or the block it is nested in.
+fn common_blocks(doc: &Document, a: NodeId, b: NodeId) -> Option<SelRange> {
+    // Where a block and each block it is nested in sit, innermost first.
+    let places = |id: NodeId| {
+        let mut out = vec![doc.place(id)?];
+        while let Some(parent) = out.last()?.parent {
+            out.push(doc.place(parent)?);
+        }
+        Some(out)
+    };
+    let (pa, pb) = (places(a)?, places(b)?);
+    pa.iter().find_map(|x| {
+        let y = pb.iter().find(|y| y.parent == x.parent)?;
+        Some(SelRange::Blocks {
+            parent: x.parent,
+            start: x.index.min(y.index),
+            end: x.index.max(y.index) + 1,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -313,7 +338,11 @@ mod tests {
         };
         assert_eq!(
             s.normalized(&doc),
-            Some(SelRange::Blocks { start: 0, end: 2 })
+            Some(SelRange::Blocks {
+                parent: None,
+                start: 0,
+                end: 2
+            })
         );
     }
 }
