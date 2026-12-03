@@ -1,9 +1,10 @@
 //! The completion list in a pop-up below the caret: each label (or name)
 //! with what it is, the chosen one selected. A real pop-up, so that it is
 //! not cut to the widget (a remark's card is only as tall as its text).
-//! It never takes the focus: the keys stay with the editor. A block chosen
-//! by its number (`@Eq. 15`) shows under the list as in the paper, after a
-//! pause, so a quick pick is not distracted by it.
+//! It never takes the focus: the keys stay with the editor. A reference by
+//! number (`@Eq. 15`) gets no list: once the number names one block, the
+//! pop-up shows that block as in the paper, after a pause, so a quick pick
+//! is not distracted by it.
 
 use super::*;
 
@@ -62,6 +63,27 @@ impl SemEditor {
             popup.popdown();
             return;
         };
+        popup.set_pointing_to(Some(&gdk::Rectangle::new(
+            caret.x() as i32,
+            caret.y() as i32,
+            caret.width().ceil() as i32,
+            caret.height().ceil() as i32,
+        )));
+        // By number: no list, only the block's preview after the pause.
+        if let Some(block) = completions
+            .first()
+            .filter(|c| jobs::number_label_block(&c.key).is_some())
+        {
+            list.set_visible(false);
+            let shown = *self.preview_key.borrow() == Some(block.key.clone());
+            self.preview_later(Some(block.key.clone()));
+            if !shown {
+                popup.popdown();
+            }
+            return;
+        }
+        list.set_visible(true);
+        self.preview_later(None);
         list.remove_all();
         let chosen = self.completion.get().min(completions.len() - 1);
         let shown = completions.len().min(SHOWN_ROWS);
@@ -89,14 +111,6 @@ impl SemEditor {
             list.append(&row);
         }
         list.select_row(list.row_at_index((chosen - first) as i32).as_ref());
-        let key = &completions[chosen].key;
-        self.preview_later(jobs::number_label_block(key).map(|_| key.clone()));
-        popup.set_pointing_to(Some(&gdk::Rectangle::new(
-            caret.x() as i32,
-            caret.y() as i32,
-            caret.width().ceil() as i32,
-            caret.height().ceil() as i32,
-        )));
         popup.popup();
     }
 
@@ -130,7 +144,7 @@ impl SemEditor {
 
     /// Show the block the preview is for, at the paper's size.
     fn show_preview(&self) {
-        let Some((_, _, preview)) = self.popup.get() else {
+        let Some((popup, _, preview)) = self.popup.get() else {
             return;
         };
         let block = self
@@ -145,5 +159,6 @@ impl SemEditor {
         preview.set_size_request(texture.width() / scale, texture.height() / scale);
         preview.set_paintable(Some(&texture));
         preview.set_visible(true);
+        popup.popup();
     }
 }

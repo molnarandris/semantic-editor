@@ -530,34 +530,27 @@ impl SemEditor {
             .collect()
     }
 
-    /// The blocks of the kind typed (`Eq.`, `lem`) whose number starts
-    /// with `number`, as last rendered: an exact match first, then in
-    /// document order. Picking one references it by its label (made if it
-    /// has none).
+    /// The block of the kind typed (`Eq.`, `lem`) with the number typed, as
+    /// last rendered (none or several: nothing to take). Not listed: only
+    /// previewed (see `popup.rs`). Taking it references it by its label
+    /// (made if it has none).
     fn number_completions(&self, ed: &model::Editor, kind: &str, number: &str) -> Vec<Completion> {
         let numbers = self.block_numbers(ed);
-        let mut list: Vec<(bool, Completion)> = ed
+        let found: Vec<Completion> = ed
             .doc()
             .referable()
             .into_iter()
-            .filter_map(|block| {
-                let k = model::ref_kind(&block.kind)?;
-                let n = numbers.get(&block.id)?;
-                if !model::kind_matches(k, kind) || !n.starts_with(number) {
-                    return None;
-                }
-                let mut name = k.chars();
-                let name: String = name.next()?.to_uppercase().chain(name).collect();
-                let completion = Completion {
-                    key: format!("{}{}", jobs::NUMBER_LABEL, block.id.0),
-                    shown: format!("{name} {n}"),
-                    desc: block.label.clone(),
-                };
-                Some((*n != number, completion))
+            .filter(|block| {
+                model::ref_kind(&block.kind).is_some_and(|k| model::kind_matches(k, kind))
+                    && numbers.get(&block.id).is_some_and(|n| n == number)
+            })
+            .map(|block| Completion {
+                key: format!("{}{}", jobs::NUMBER_LABEL, block.id.0),
+                shown: String::new(),
+                desc: String::new(),
             })
             .collect();
-        list.sort_by_key(|(inexact, _)| *inexact);
-        list.into_iter().map(|(_, c)| c).collect()
+        if found.len() == 1 { found } else { vec![] }
     }
 
     /// The number of every numbered block, as last rendered ("2.1"), by
@@ -616,35 +609,29 @@ impl SemEditor {
     }
 
     /// Keys for the completion list while it shows: ↑/↓ choose, Enter or
-    /// Tab take the chosen entry; a space after a number that names
-    /// exactly one block (`@Eq. 15` + space) takes that one, the space
-    /// typed after it. Returns whether the key was used.
+    /// Tab take the chosen entry. By number (`@Eq. 15`, no list): Enter,
+    /// Tab or a space take the one block with that number, the space typed
+    /// after it. Returns whether the key was used.
     fn completion_key(&self, key: gdk::Key) -> bool {
         let list = self.completions();
         if list.is_empty() {
             return false;
         }
+        let by_number = self
+            .editor
+            .borrow()
+            .ref_typing()
+            .is_some_and(|t| t.contains(' '));
         let i = self.completion.get().min(list.len() - 1);
         match key {
-            gdk::Key::Down => self.completion.set((i + 1) % list.len()),
-            gdk::Key::Up => self.completion.set((i + list.len() - 1) % list.len()),
+            gdk::Key::Down if !by_number => self.completion.set((i + 1) % list.len()),
+            gdk::Key::Up if !by_number => self.completion.set((i + list.len() - 1) % list.len()),
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab => {
                 self.choose_completion(&list[i].key);
                 return true;
             }
-            gdk::Key::space => {
-                let typed = self.editor.borrow().ref_typing();
-                let Some((_, number)) = typed.as_deref().and_then(|t| t.split_once(' ')) else {
-                    return false;
-                };
-                let exact: Vec<_> = list
-                    .iter()
-                    .filter(|c| c.shown.rsplit(' ').next() == Some(number))
-                    .collect();
-                let [one] = exact[..] else {
-                    return false;
-                };
-                self.choose_completion(&one.key);
+            gdk::Key::space if by_number => {
+                self.choose_completion(&list[0].key);
                 self.editor.borrow_mut().insert_text(" ");
                 self.after_command(true);
                 return true;
