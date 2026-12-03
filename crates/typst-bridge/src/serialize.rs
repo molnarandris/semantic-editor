@@ -694,24 +694,28 @@ impl Writer {
             Some('.' | ':') => continues(chars.next()),
             c => continues(c),
         };
+        // Not a label `@…` can name: half typed (`Eq.`, ending where Typst
+        // would cut it off) or by number (`Eq. 15`).
+        let odd = label.ends_with(['.', ':'])
+            || !label
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_.:".contains(c));
+        let call = format!("#ref(label({}))", quoted(label));
         match (self.style, label.is_empty()) {
             (Style::Edit, true) => self.out.push_str("#sem-code[#text(fill: luma(140))[\\@]]"),
             (Style::Edit, false) => {
-                self.out.push_str("#sem-code[@");
-                self.out.push_str(label);
+                self.out.push_str("#sem-code[");
+                match odd {
+                    true => self.out.push_str(&call),
+                    false => {
+                        self.out.push('@');
+                        self.out.push_str(label);
+                    }
+                }
                 self.out.push(']');
             }
             (Style::Readable, true) => self.out.push_str("\\@"),
-            // Not a label `@…` can name: half typed (`Eq.`, ending where
-            // Typst would cut it off) or by number (`Eq. 15`).
-            (Style::Readable, false)
-                if label.ends_with(['.', ':'])
-                    || !label.chars().all(|c| c.is_alphanumeric() || "-_.:".contains(c)) =>
-            {
-                self.out.push_str("#ref(label(");
-                self.out.push_str(&quoted(label));
-                self.out.push_str("))");
-            }
+            (Style::Readable, false) if odd => self.out.push_str(&call),
             (Style::Readable, false) if joins => {
                 self.out.push_str("#ref(<");
                 self.out.push_str(label);
