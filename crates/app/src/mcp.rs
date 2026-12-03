@@ -3,8 +3,8 @@
 //! with) passes calls on. The tools themselves are in `window/tools.rs`;
 //! the helper only forwards, so it never changes when tools do.
 
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 
 use crate::app_id::{TOOLS_INTERFACE, tools_path};
 
@@ -45,22 +45,24 @@ pub fn serve(app: &adw::Application) {
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            let reply = match method {
-                "ListTools" => Some((crate::window::tools::list().to_string(),).to_variant()),
-                "CallTool" => params
-                    .get::<(String, String, u64)>()
-                    .map(|(name, args, window)| {
+            match (method, params.get::<(String, String, u64)>()) {
+                ("ListTools", _) => {
+                    let tools = crate::window::tools::list().to_string();
+                    invocation.return_value(Some(&(tools,).to_variant()));
+                }
+                // Answered when done: a proposal is compiled first.
+                ("CallTool", Some((name, args, window))) => {
+                    glib::spawn_future_local(async move {
                         let args = serde_json::from_str(&args).unwrap_or_default();
-                        match crate::window::tools::call(&app, window, &name, &args) {
-                            Ok(text) => (text, false).to_variant(),
-                            Err(text) => (text, true).to_variant(),
-                        }
-                    }),
-                _ => None,
-            };
-            match reply {
-                Some(reply) => invocation.return_value(Some(&reply)),
-                None => invocation.return_error(
+                        let reply =
+                            match crate::window::tools::call(&app, window, &name, &args).await {
+                                Ok(text) => (text, false),
+                                Err(text) => (text, true),
+                            };
+                        invocation.return_value(Some(&reply.to_variant()));
+                    });
+                }
+                _ => invocation.return_error(
                     gio::DBusError::InvalidArgs,
                     &format!("cannot call {method} like that"),
                 ),

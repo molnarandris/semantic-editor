@@ -237,6 +237,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   `window/tools.rs`, on the window used last); `semantic-editor-mcp` is a dumb
   stdio↔D-Bus pipe that Claude Code starts with `flatpak run --command=…`, allowed by
   the sandbox since it is the app's own name. Tools change only in the app.
+  Proposal tools check (blocks exist, phrase found, compiles, off the main thread; the
+  D-Bus call answers when done) and then put the same `#change(…)[…]` markup into the
+  answer being written (`ChatPane::propose`), so cards, history and the final check
+  are unchanged; outside an answer it shows as one "From Claude Code".
 - **Remark quotations are cut from the blocks' textures** (`imp/quote.rs`), so the
   lines are the paper's.
 - **No widget-tree changes inside a focus handler**: removing the widget losing focus

@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::chat::{Part, markup};
+use crate::replace::{self, Pair};
 
 /// The tools as MCP lists them: name, description, input schema.
 pub fn list() -> Value {
@@ -34,13 +36,113 @@ pub fn list() -> Value {
                 "required": ["block"],
             },
         },
+        {
+            "name": "check_typst",
+            "description": "Whether Typst text (blocks, as in the paper) compiles with \
+                the paper's header, its labels working; the errors if not.",
+            "inputSchema": schema(&[("typst", "string", "The Typst text.")], &["typst"]),
+        },
+        {
+            "name": "propose_remark",
+            "description": "Propose a remark: a note beside the paper (e.g. a mistake \
+                or a missing step). It shows in your answer as a card; the author \
+                decides whether to add it.",
+            "inputSchema": schema(&[
+                ("block", "integer", "The block's id."),
+                ("at", "string", "A few words of plain text (no formula, no markup) \
+                    copied exactly from that block, found only there; leave out for \
+                    the whole block."),
+                ("text", "string", "The remark, Typst."),
+            ], &["block", "text"]),
+        },
+        {
+            "name": "propose_change",
+            "description": "Propose a change of the paper: blocks `block` to `to` \
+                (just `block` without `to`) replaced by `typst`. They must be in the \
+                same list (not one inside an environment and one outside). Write all \
+                of the new text (a theorem with its body, the label if it has one); \
+                it may become several blocks. One edit is one change, never two, \
+                never an empty one. Checked to compile, then shown in your answer \
+                as a card; the author decides whether to apply it.",
+            "inputSchema": schema(&[
+                ("block", "integer", "The first block's id."),
+                ("to", "integer", "The last block's id, if several."),
+                ("typst", "string", "The new Typst, no /* block */ comments."),
+            ], &["block", "typst"]),
+        },
+        {
+            "name": "propose_header",
+            "description": "Propose a new header (the paper's imports, definitions and \
+                rules, between /* header */ and /* end of header */): the whole of \
+                it. Propose it before the changes that need it; they are checked \
+                with it.",
+            "inputSchema": schema(&[("typst", "string", "The whole new header.")], &["typst"]),
+        },
+        {
+            "name": "propose_file",
+            "description": "Propose a project text file's new text, or a new file \
+                (refs.bib is the bibliography, which @key cites): the whole file. \
+                A new file is kept only if the paper reads it (e.g. #import it in \
+                the header). Pictures cannot be changed.",
+            "inputSchema": schema(&[
+                ("path", "string", "The file's path in the project, e.g. refs.bib."),
+                ("text", "string", "The whole file."),
+            ], &["path", "text"]),
+        },
+        {
+            "name": "propose_replace",
+            "description": "Propose one edit in many places (a notation renamed, a \
+                call written wrongly throughout) instead of a change per block: \
+                pairs of (find, by), one for each variant of the edit. The places \
+                are found in each block's Typst as read_paper gives it (not across \
+                blocks, not in the header or code). In `find`, spaces match any \
+                spaces or none, and a hole {1}, {2}, … matches a piece with balanced \
+                brackets not crossing a $, as short as possible; the same hole in \
+                `by` puts that piece back, e.g. find `\\^ ({1})`, by `hat({1})`. \
+                Before, look through the paper for every variant (spacing, nesting, \
+                titles, captions, sub- and superscripts) so that every place is \
+                found, and say in a sentence what it does not cover. Answers how \
+                many places each pair finds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "about": { "type": "string", "description": "What it does, a few words." },
+                    "pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "find": { "type": "string" },
+                                "by": { "type": "string" },
+                            },
+                            "required": ["find", "by"],
+                        },
+                    },
+                },
+                "required": ["about", "pairs"],
+            },
+        },
     ])
+}
+
+/// An object schema: (name, type, description) of each property.
+fn schema(properties: &[(&str, &str, &str)], required: &[&str]) -> Value {
+    let properties: serde_json::Map<String, Value> = properties
+        .iter()
+        .map(|(name, kind, about)| {
+            (
+                name.to_string(),
+                json!({ "type": kind, "description": about }),
+            )
+        })
+        .collect();
+    json!({ "type": "object", "properties": properties, "required": required })
 }
 
 /// Run tool `name` on the paper of window `window` (its chat's Claude), or
 /// with 0 of the window used last (else the newest): its text, or what
-/// went wrong.
-pub fn call(
+/// went wrong. Proposals are compiled first (off the main thread).
+pub async fn call(
     app: &adw::Application,
     window: u64,
     name: &str,
@@ -64,7 +166,7 @@ pub fn call(
         0 => "No paper is open in the editor.",
         _ => "That window of the editor has been closed.",
     })?;
-    found.tool(name, args)
+    found.tool(name, args).await
 }
 
 /// The tools' names as Claude Code allows them for server `server`
@@ -79,8 +181,25 @@ pub fn allowed(server: &str) -> Vec<String> {
         .collect()
 }
 
+/// Argument `name` of a tool, a string.
+fn text<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
+    args[name]
+        .as_str()
+        .ok_or(format!("The tool needs `{name}`, a string."))
+}
+
+/// Argument `name` of a tool, a block id.
+fn block(args: &Value, name: &str) -> Result<u64, String> {
+    args[name]
+        .as_u64()
+        .ok_or(format!("The tool needs `{name}`, a block id."))
+}
+
+/// What a tool says when a proposal is shown.
+const SHOWN: &str = "Shown in your answer as a card; the author decides.";
+
 impl Window {
-    fn tool(&self, name: &str, args: &Value) -> Result<String, String> {
+    async fn tool(&self, name: &str, args: &Value) -> Result<String, String> {
         match name {
             "read_paper" => Ok(format!(
                 "Paper: {}\n\n{}",
@@ -99,8 +218,175 @@ impl Window {
                     .ok_or(format!("There is no block {id} in the paper."))?;
                 Ok(typst_bridge::serialize_block(block).0)
             }
+            "check_typst" => {
+                let errors = self.compile_errors(text(args, "typst")?, None).await;
+                Ok(match errors.is_empty() {
+                    true => "It compiles.".into(),
+                    false => format!("It does not compile: {}", errors.join("; ")),
+                })
+            }
+            "propose_remark" => {
+                let id = block(args, "block")?;
+                let at = args["at"].as_str().filter(|a| !a.trim().is_empty());
+                let remark = text(args, "text")?;
+                self.check_place(id, at)?;
+                self.propose(
+                    remark,
+                    None,
+                    Part::Remark {
+                        block: id,
+                        at: at.map(str::to_string),
+                        text: remark.to_string(),
+                    },
+                )
+                .await
+            }
+            "propose_change" => {
+                let id = block(args, "block")?;
+                let to = args
+                    .get("to")
+                    .filter(|t| !t.is_null())
+                    .map(|_| block(args, "to"))
+                    .transpose()?;
+                let typst = text(args, "typst")?;
+                if typst.trim().is_empty() {
+                    return Err("The change is empty: give the new text.".into());
+                }
+                self.check_range(id, to)?;
+                self.propose(
+                    typst,
+                    None,
+                    Part::Change {
+                        block: id,
+                        to,
+                        text: typst.to_string(),
+                    },
+                )
+                .await
+            }
+            "propose_header" => {
+                let header = text(args, "typst")?;
+                let part = Part::Header {
+                    text: format!("{}\n", header.trim_end()),
+                };
+                self.propose("Text.", Some(header), part).await
+            }
+            "propose_file" => {
+                let path = text(args, "path")?.trim();
+                let bad = path.is_empty()
+                    || path.starts_with('/')
+                    || path.split('/').any(|p| p == ".." || p.is_empty());
+                if bad {
+                    return Err(format!("`{path}` is not a path in the project."));
+                }
+                let mut file = text(args, "text")?.to_string();
+                if !file.ends_with('\n') {
+                    file.push('\n');
+                }
+                self.chat.propose(&markup(&Part::File {
+                    path: path.to_string(),
+                    text: file,
+                }));
+                Ok(SHOWN.into())
+            }
+            "propose_replace" => {
+                let about = text(args, "about")?;
+                let pairs: Vec<Pair> = args["pairs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|p| Pair {
+                        find: p["find"].as_str().unwrap_or_default().to_string(),
+                        by: p["by"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .filter(|p| !p.find.is_empty())
+                    .collect();
+                if pairs.is_empty() {
+                    return Err("The tool needs `pairs`: (find, by), find not empty.".into());
+                }
+                self.apply_block_edit();
+                let counts =
+                    replace::places(&self.editor.document(), &pairs, replace::CLAUDE).counts;
+                if counts.iter().all(|&n| n == 0) {
+                    return Err("No pair finds anything in the paper.".into());
+                }
+                let found: Vec<String> = pairs
+                    .iter()
+                    .zip(&counts)
+                    .map(|(p, n)| format!("`{}`: {n}", p.find))
+                    .collect();
+                self.chat.propose(&markup(&Part::Replace {
+                    about: about.to_string(),
+                    pairs,
+                }));
+                Ok(format!("Places found: {}. {SHOWN}", found.join(", ")))
+            }
             _ => Err(format!("There is no tool named {name}.")),
         }
+    }
+
+    /// A remark's place: block `id` is in the paper, phrase `at` in it.
+    fn check_place(&self, id: u64, at: Option<&str>) -> Result<(), String> {
+        self.apply_block_edit();
+        let doc = self.editor.document();
+        doc.block(model::NodeId(id))
+            .ok_or(format!("There is no block {id} in the paper."))?;
+        match doc.phrase_anchor(model::NodeId(id), at) {
+            Some(_) => Ok(()),
+            None => Err(format!(
+                "`at` is not in block {id}: copy a few words of plain text from it."
+            )),
+        }
+    }
+
+    /// A change's blocks: `id` (to `to`) are in the paper, in one list, in
+    /// this order.
+    fn check_range(&self, id: u64, to: Option<u64>) -> Result<(), String> {
+        self.apply_block_edit();
+        let doc = self.editor.document();
+        let place = |id: u64| {
+            doc.place(model::NodeId(id))
+                .ok_or(format!("There is no block {id} in the paper."))
+        };
+        let first = place(id)?;
+        if let Some(to) = to {
+            let last = place(to)?;
+            if last.parent != first.parent || last.index < first.index {
+                return Err(format!(
+                    "Blocks {id} to {to} are not in one list in this order."
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Show `part` in the chat if `typst` compiles (with `header` as the
+    /// paper's, if given), else the errors.
+    async fn propose(
+        &self,
+        typst: &str,
+        header: Option<&str>,
+        part: Part,
+    ) -> Result<String, String> {
+        let errors = self.compile_errors(typst, header).await;
+        if !errors.is_empty() {
+            return Err(format!(
+                "It does not compile, nothing is shown: {}",
+                errors.join("; ")
+            ));
+        }
+        self.chat.propose(&markup(&part));
+        Ok(SHOWN.into())
+    }
+
+    /// The errors of `typst` with the paper's header (or `header`, or the
+    /// one proposed in the answer being written) and labels.
+    async fn compile_errors(&self, typst: &str, header: Option<&str>) -> Vec<String> {
+        let (header, labels) = self.chat.check_context(header);
+        let typst = typst.to_string();
+        gio::spawn_blocking(move || editor_widget::check_typst(&typst, &header, &labels))
+            .await
+            .unwrap_or_else(|_| vec!["the check failed".into()])
     }
 
     /// The selection with its place, or where the caret is.

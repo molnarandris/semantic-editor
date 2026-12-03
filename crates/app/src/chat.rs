@@ -52,41 +52,17 @@ paper's number) and links there, so do not write a word such as Theorem before \
 it. When you mention a part without a label (a section, a theorem, a \
 paragraph), name it and link the name to the id of its block: \
 #link(\"block:17\")[the second lemma]; the author clicks it to go there. \
-To propose a remark (a note beside the paper, e.g. a mistake or a missing \
-step) write, on a line of its own, #remark(block: 17, at: \"for every \
-compact\")[the remark's text, in Typst]: `at` is a few words of plain text \
-(no formula, no markup) copied exactly from that block, found only there; \
-leave `at` out for the whole block. The author decides whether to add it. \
-To propose a change of the paper, write, on a line of its own, \
-#change(block: 17)[the block's new Typst]: it replaces that whole block (a \
-paragraph, a formula, a theorem with its body), so write all of it, with the \
-block's label if it has one; it may become several blocks. To change several \
-consecutive blocks at once (e.g. to wrap them into a definition), write \
-#change(block: 17, to: 19)[…]: it replaces blocks 17 to 19, which must be in \
-the same list (not one inside an environment and one outside), as one change; \
-never use two changes for one edit, and never an empty one. The paper's \
-header (its imports, definitions and rules) is between /* header */ and /* \
-end of header */; to change it, write #change(header: true)[the whole new \
-header], before the changes that need it. The project's text files follow \
-the paper, each between <file path=\"…\"> and </file>; refs.bib is the \
-bibliography, which @key cites. To change a file or make a new one, write, \
-on a line of its own, #file(\"refs.bib\", ```` newline the whole new file \
-newline ````): it replaces the whole file, so write all of it; a new file \
-is kept only if the paper reads it (e.g. #import it in the header). Pictures \
-cannot be changed. To make one edit in many places \
-(a notation renamed, a call written wrongly throughout), do not write a \
-change per block: write, on a line of its own, #replace(about: \"what it \
-does\", (`find`, `replace by`), (`find`, `replace by`)): pairs of raw text, \
-one pair for each variant of the edit. The places are found in each block's \
-Typst as read_paper gives it (not across blocks, not in the header or code). \
-In the find text, spaces match any spaces or none, and a hole {1}, {2}, … \
-matches a piece with balanced brackets not crossing a $, as short as \
-possible; the same hole in the replacement puts that piece back. E.g. \
-(`\\^ ({1})`, `hat({1})`). Before writing it, look through the paper for \
-every variant of the edit (spacing, nesting, inside titles, captions, sub- \
-and superscripts) so that every place is found, not only the obvious ones, \
-and say in a sentence what it does not cover. The author sees how many \
-places each pair finds. Definitions and imports go in the \
+The project's text files follow the paper, each between <file \
+path=\"…\"> and </file>. To propose something to the author, use the \
+tools: propose_remark (a note beside the paper, e.g. a mistake or a missing \
+step), propose_change (blocks replaced), propose_header (the paper's header, \
+between /* header */ and /* end of header */), propose_file (refs.bib, the \
+bibliography, or another text file) and propose_replace (one edit in many \
+places, instead of a change per block). Each is checked, must compile with \
+the paper, and shows in your answer where you call it, as a card the author \
+applies or not; if a tool says something is wrong, fix that and call it \
+again. Do not also write the proposal in your text. check_typst tells \
+whether some Typst compiles with the paper. Definitions and imports go in the \
 header, never in a block. For theorem-like environments (definition, lemma, \
 …) the paper does not have yet, prefer the ctheorems package, version \
 2.0.0 (#import \"@preview/ctheorems:2.0.0\": *, then #import thm-themes.ams: \
@@ -178,6 +154,62 @@ fn push_text(out: &mut Vec<Part>, text: &str) {
     match out.last_mut() {
         Some(Part::Text(t)) => t.push_str(text),
         _ => out.push(Part::Text(text.to_string())),
+    }
+}
+
+/// The markup of a proposal made with a tool, as Claude would write it in
+/// an answer (and as [`parts`] reads it back).
+pub fn markup(part: &Part) -> String {
+    match part {
+        Part::Text(text) => text.clone(),
+        Part::Remark { block, at, text } => match at {
+            Some(at) => format!(
+                "#remark(block: {block}, at: {})[{text}]",
+                string_literal(at)
+            ),
+            None => format!("#remark(block: {block})[{text}]"),
+        },
+        Part::Change { block, to, text } => match to {
+            Some(to) => format!("#change(block: {block}, to: {to})[{text}]"),
+            None => format!("#change(block: {block})[{text}]"),
+        },
+        Part::Header { text } => format!("#change(header: true)[{}]", text.trim_end()),
+        Part::Replace { about, pairs } => {
+            let pairs: Vec<String> = pairs
+                .iter()
+                .map(|p| format!("({}, {})", raw_literal(&p.find), raw_literal(&p.by)))
+                .collect();
+            format!(
+                "#replace(about: {}, {})",
+                string_literal(about),
+                pairs.join(", ")
+            )
+        }
+        Part::File { path, text } => {
+            let fence = fence_for(text, 4);
+            format!("#file({}, {fence}\n{text}{fence})", string_literal(path))
+        }
+    }
+}
+
+/// A string literal as [`string`] reads it.
+fn string_literal(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Backticks longer than any run in `text`, at least `min`.
+fn fence_for(text: &str, min: usize) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    "`".repeat(min.max(longest + 1))
+}
+
+/// Raw text as [`raw`] reads it: `x`, or ``` x ``` if it has backticks.
+fn raw_literal(text: &str) -> String {
+    if text.is_empty() || text.contains('`') {
+        let fence = fence_for(text, 3);
+        format!("{fence} {text} {fence}")
+    } else {
+        format!("`{text}`")
     }
 }
 
@@ -597,8 +629,9 @@ pub enum Event {
     Usage(Vec<Limit>),
     /// Claude uses a tool (a web search, a page read), said for the status
     /// line: "Searching the web for “…”…". The text so far was written
-    /// before it, not part of the answer.
-    Tool(String),
+    /// before it, not part of the answer, unless the tool proposes a
+    /// change or remark (`proposal`): that goes in the answer there.
+    Tool { status: String, proposal: bool },
     /// Anything else (start, status).
     Other,
 }
@@ -812,6 +845,10 @@ fn tool_status(name: &str, input: &serde_json::Value) -> String {
             Some(block) => format!("Reading block {block}…"),
             None => "Reading a block…".into(),
         },
+        "mcp__paper__check_typst" => "Checking that it compiles…".into(),
+        "mcp__paper__propose_remark" => "Writing a remark…".into(),
+        "mcp__paper__propose_file" => "Writing a file…".into(),
+        n if n.starts_with("mcp__paper__propose_") => "Writing a change…".into(),
         _ => format!("Using {name}…"),
     }
 }
@@ -850,10 +887,13 @@ pub fn parse_line(line: &str) -> Event {
                 .flatten()
                 .find(|c| c["type"].as_str() == Some("tool_use"));
             match tool {
-                Some(t) => Event::Tool(tool_status(
-                    t["name"].as_str().unwrap_or_default(),
-                    &t["input"],
-                )),
+                Some(t) => {
+                    let name = t["name"].as_str().unwrap_or_default();
+                    Event::Tool {
+                        status: tool_status(name, &t["input"]),
+                        proposal: name.starts_with("mcp__paper__propose_"),
+                    }
+                }
                 None => Event::Other,
             }
         }
@@ -999,6 +1039,49 @@ mod tests {
         assert!(local[allowed + 1].starts_with("WebSearch,WebFetch,mcp__paper__read_paper,"));
     }
 
+    /// Proposals made with tools are written into the answer as markup that
+    /// reads back as the same parts, whatever their text holds.
+    #[test]
+    fn proposal_markup_reads_back() {
+        let pair = |find: &str, by: &str| Pair {
+            find: find.into(),
+            by: by.into(),
+        };
+        let all = [
+            Part::Remark {
+                block: 3,
+                at: Some("say \"x\" \\ y".into()),
+                text: "Why $(0, 1]$?".into(),
+            },
+            Part::Remark {
+                block: 4,
+                at: None,
+                text: "Hm.".into(),
+            },
+            Part::Change {
+                block: 5,
+                to: Some(7),
+                text: "#lemma[$f(x)$ with `code`.]".into(),
+            },
+            Part::Header {
+                text: "#let f = 1\n".into(),
+            },
+            Part::Replace {
+                about: "hat".into(),
+                pairs: vec![pair("\\^ ({1})", "hat({1})"), pair("a`b", "``")],
+            },
+            Part::File {
+                path: "refs.bib".into(),
+                text: "@misc{a, note = {```}}\n".into(),
+            },
+        ];
+        for part in all {
+            let text = format!("Before.\n{}\nAfter.", markup(&part));
+            let parts = parts(&text);
+            assert_eq!(parts.get(1), Some(&part), "{text}");
+        }
+    }
+
     /// An answer's text, remarks and changes are checked, named as Claude
     /// wrote them, and the failing ones go back with their errors.
     #[test]
@@ -1084,14 +1167,20 @@ mod tests {
         };
         assert_eq!(
             parse_line(&line("WebSearch", "{\"query\":\"MPO compression\"}")),
-            Event::Tool("Searching the web for “MPO compression”…".into())
+            Event::Tool {
+                status: "Searching the web for “MPO compression”…".into(),
+                proposal: false,
+            }
         );
         assert_eq!(
             parse_line(&line(
                 "WebFetch",
                 "{\"url\":\"https://www.arxiv.org/abs/1234\"}"
             )),
-            Event::Tool("Reading arxiv.org…".into())
+            Event::Tool {
+                status: "Reading arxiv.org…".into(),
+                proposal: false,
+            }
         );
         let answer = "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}}";
         assert_eq!(parse_line(answer), Event::Other);

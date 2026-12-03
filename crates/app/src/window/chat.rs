@@ -159,6 +159,11 @@ pub struct ChatPane {
     unfixed: RefCell<Option<String>>,
     /// The window's id: Claude's tools read that window's paper.
     window: Cell<u64>,
+    /// The answer being written, and how much of it stays when Claude
+    /// uses a tool: the proposals made with tools (put in as markup) and
+    /// the text before them; text after them ("Let me look.") goes.
+    answer_text: RefCell<String>,
+    kept: Cell<usize>,
     context: RefCell<Option<Context>>,
     /// Go to a place of the paper (a click on a reference or a link in an
     /// answer).
@@ -328,6 +333,8 @@ impl ChatPane {
             fixes: Cell::new(0),
             unfixed: RefCell::new(None),
             window: Cell::new(0),
+            answer_text: RefCell::default(),
+            kept: Cell::new(0),
             context: RefCell::default(),
             follow: Rc::default(),
             remark_hooks: RefCell::default(),
@@ -371,6 +378,48 @@ impl ChatPane {
     /// The window this chat is in (see [`Self::window`]).
     pub fn set_window(&self, id: u64) {
         self.window.set(id);
+    }
+
+    /// A proposal Claude made with a tool (checked; as markup, see
+    /// `chat::markup`): during an answer it goes in there, after the text
+    /// so far; else (Claude Code in a terminal) it shows as an answer of
+    /// its own.
+    pub fn propose(&self, markup: &str) {
+        if self.running.borrow().is_some() {
+            let mut text = self.answer_text.borrow_mut();
+            text.push_str(&format!("\n{markup}\n"));
+            self.kept.set(text.len());
+            return;
+        }
+        let m = Message {
+            author: Author::Claude,
+            text: format!("From Claude Code:\n{markup}"),
+            quote: None,
+        };
+        self.empty.set_visible(false);
+        self.append(&m, None);
+        self.messages.borrow_mut().push(m);
+    }
+
+    /// The paper's header and labels to check a proposal with: the header
+    /// `header` (a new one proposed) or the one proposed so far in the
+    /// answer being written, else the paper's.
+    pub fn check_context(&self, header: Option<&str>) -> (String, Vec<Outside>) {
+        let (paper, labels) = self.paper_context();
+        let text = match header {
+            Some(h) => Some(format!("{}\n", h.trim_end())),
+            None if self.running.borrow().is_some() => chat::parts(&self.answer_text.borrow())
+                .into_iter()
+                .find_map(|p| match p {
+                    chat::Part::Header { text } => Some(text),
+                    _ => None,
+                }),
+            None => None,
+        };
+        let header = text
+            .and_then(|text| self.proposed_header(&[chat::Part::Header { text }]))
+            .unwrap_or(paper);
+        (header, labels)
     }
 
     /// Call `f` for the paper's header and labels when an answer is shown.
@@ -1549,7 +1598,10 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let _ = stdin.close_future(glib::Priority::DEFAULT).await;
 
     let lines = gio::DataInputStream::new(&stdout);
-    let mut text = String::new();
+    if let Some(pane) = pane.upgrade() {
+        pane.answer_text.take();
+        pane.kept.set(0);
+    }
     let mut result: Option<Option<String>> = None;
     let mut after_tool = false;
     while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
@@ -1564,10 +1616,13 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
                 {
                     pane.status.set_label("Claude is writing…");
                 }
-                if text.is_empty() {
-                    timing.first_text_ms = ms();
+                if let Some(pane) = pane.upgrade() {
+                    let mut text = pane.answer_text.borrow_mut();
+                    if text.len() == pane.kept.get() {
+                        timing.first_text_ms = ms();
+                    }
+                    text.push_str(&chunk);
                 }
-                text.push_str(&chunk);
             }
             Event::Done(stats) => {
                 timing.done_ms = ms();
@@ -1581,12 +1636,16 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
                     pane.show_usage(&limits);
                 }
             }
-            // What came was written before the tool call ("Let me look
-            // that up."): the answer comes after it.
-            Event::Tool(status) => {
-                text.clear();
+            // What came since the last proposal was written before the
+            // tool call ("Let me look that up."): the answer comes after
+            // it. Before a proposal it stays (see `propose`).
+            Event::Tool { status, proposal } => {
                 after_tool = true;
                 if let Some(pane) = pane.upgrade() {
+                    if !proposal {
+                        let kept = pane.kept.get();
+                        pane.answer_text.borrow_mut().truncate(kept);
+                    }
                     pane.status.set_label(&status);
                 }
             }
@@ -1613,6 +1672,8 @@ async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
         None => Some(format!("Claude Code: {errors}")),
     };
     if let Some(pane) = pane.upgrade() {
+        let text = pane.answer_text.take();
+        pane.kept.set(0);
         pane.finish(Some(&process), &answer, text, error);
     }
 }

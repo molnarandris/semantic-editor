@@ -13,16 +13,13 @@ Items that are Claude's own ideas, not the user's requests, are marked *(idea)*.
 
 ## Next
 
-- MCP (the user: "Let's do the MCP using D-Bus"), step by step: (1) read tools
-  (paper, selection, block): done; (2) the chat reads the paper with them: done; (3) tools proposing changes and remarks as
-  the chat's cards with Apply, and a compile check.
 - **S — Suggestions**: a range and its replacement kept outside the text; Accept
   (an ordinary, undoable edit) and Reject; Claude's chat can leave them.
 - **D — Comparing versions**: two versions read-only with insertions and deletions
   marked (blocks matched by id, text by word, formulas whole), a diff PDF;
   differences turned into suggestions.
 - Chat speed: timings are logged (status tooltip, `chat-timings.jsonl`); read them
-  from real questions, then decide. MCP (and HTTP vs D-Bus) left open by the user.
+  from real questions, then decide.
 - (idea) Claude's block changes: word differences marked (with D).
 - (idea) ctheorems 2.0.0 restate: `thm-display` and `final: true` not covered.
 - Sidebar buttons look bad (postponed by the user, not important).

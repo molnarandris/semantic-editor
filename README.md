@@ -60,8 +60,10 @@ and their own file formats. This editor tries to give you both:
   can propose remarks, changes to blocks, the header or `refs.bib`, and one edit
   repeated across the whole paper. Nothing changes until you press *Apply*, and every
   change can be undone.
-- **MCP:** Claude Code reads the paper open in the editor through tools: the app's
-  chat does, and so can Claude Code in a terminal. Add it once with
+- **MCP:** Claude Code reads the paper open in the editor and proposes remarks and
+  changes through tools, each compiled before it shows as a card: the app's chat does,
+  and so can Claude Code in a terminal (its cards show in the window's chat, "From
+  Claude Code"). Add it once with
   `claude mcp add semantic-editor -- flatpak run --command=semantic-editor-mcp io.github.molnarandris.SemanticEditor.Devel`.
 - **Files:** a `.sem` file is a zip with the document, the pictures, `refs.bib` and a
   generated `main.typ` that compiles with `typst` as is. Existing `.typ` files open as
