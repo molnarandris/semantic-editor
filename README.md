@@ -33,85 +33,35 @@ and their own file formats. This editor tries to give you both:
 
 ## Features
 
-### Writing text
-
-- Paragraphs, headings (Ctrl+1 … Ctrl+6, Ctrl+0 for a paragraph), *emphasis* and
-  **strong** with `_…_` and `*…*`, inline `code`, links, non-breaking spaces, dashes and
-  line breaks.
-- Any Typst call with a content body, inline (`#underline[…]`, your own `#note[…]`) or as
-  a block (`#align(center)[…]`). Backspace at the start of a call unwraps it.
-- Bullet, numbered and term lists, nested with Tab and Shift+Tab.
-- Theorem-like environments from your own header functions (`#lemma[…]`, `#proof[…]`),
-  with optional titles, nesting and numbering.
-- Footnotes, numbered through the document and shown under their paragraph.
-
-### Formulas
-
-- Inline `$…$` and display `$$` formulas. Display formulas can be numbered and span
-  several lines, with alignment points `&`.
-- Fractions, scripts, primes, roots, accents, `cases`, function calls with their
-  arguments, `lr(…)` with a size, and text in formulas.
-- Named options of a call (`size: 80%`) go in a small tab on the call's outline,
-  reached with ↑ or a click. They never push the formula around.
-- Symbol shortcuts: `->`, `<=`, `alpha`, `\alpha`, … become →, ≤, α.
-- CeTZ diagrams, both as blocks and inside formulas, edited in a source dialog with a
-  live preview.
-
-### Figures, labels and references
-
-- **Pictures:** *Insert Picture…* copies a PNG, JPEG, SVG, … file into the project and
-  makes a figure of it. Type the caption under it, and set the width in the picture's
-  options tab.
-- Figures with captions, around pictures, diagrams or anything else.
-- Labels on headings, equations, figures and theorems, shown as pills beside the page.
-  A click on a pill edits the label.
-- References typed with `@`, with a completion list of the labels. Ctrl+click follows a
-  reference, and Alt+← goes back.
-- A BibTeX bibliography and citations, numbered as in the full document.
-
-### Navigating and checking
-
-- An **outline pane** with every heading as Typst draws it, numbers and formulas
-  included. A click jumps to a heading.
-- A breadcrumb of where the caret is (*paragraph › math › fraction › numerator*) and a
-  hint line with the keys that apply there.
-- *Next Problem* (F8) goes through failed compiles, references to missing labels and
-  duplicate labels.
-- Selection with Shift and the arrow keys, Shift+click or dragging. Copy, cut and paste
-  use Typst source, so text from any `.typ` file can be pasted.
-- Undo and redo of everything. Zoom with Ctrl+plus and Ctrl+minus.
-- **Remarks** (Ctrl+Alt+M): a note on the selected text, or on the whole block the caret
-  is in (a theorem). They are kept beside the text, not in it: the selected text is
-  shaded yellow, every remark gets a yellow bar in the margin, and pointing at
-  either shows the remark. Remarks follow the text as you edit it. The Remarks sidebar
-  on the right lists them in the order of the text: click one to select its text, reply
-  to it, resolve it; the remarks the caret is in are highlighted there.
-- **Chat with Claude:** the Chat tab beside Remarks asks Claude about the
-  paper through your logged-in [Claude Code](https://claude.com/claude-code) (`claude`
-  on the host; no API key). Claude sees the whole paper as Typst; with text selected,
-  the question quotes it. Answers are typeset by Typst, formulas and the paper's own
-  notation included; *Copy* puts an answer's Typst on the clipboard. Claude cannot
-  change the paper. Conversations are throw-away: not saved, gone with the window or
-  when another document is opened.
-
-### Files
-
-- **Projects:** a `.sem` file is a zip of the document, a `main.typ` generated on every
-  save, and the project's files: `images/…` and `refs.bib`. Unzipped, it compiles with
-  the `typst` command line as is.
-- **Opening `.typ` files:** your existing Typst document becomes editable blocks, and
-  the pictures and `.bib` files it uses are copied in. Header definitions, show rules and
-  code are kept.
-- **Version history:** every save is a version, kept in a git repository inside the
-  `.sem` file. The *Versions* tab lists the saves by day, and you can give versions
-  names such as "arXiv submission". An old version opens read-only in its own window,
-  and *Restore this Version* brings it back as a new version, so nothing is lost.
-- **Scratch files:** scans of handwritten notes and draft figures can be inserted as
-  scratch pictures. They are kept with the document but stay out of its versions and
-  exports, until you choose *Keep*.
-- **Export:** a PDF, or a Typst project written into a folder.
-- **The document header** holds your `#set`, `#show` and `#let` lines and is edited in a
-  dialog. A title block holds the title, authors and date.
+- **Text:** paragraphs, headings, *emphasis* and **strong**, lists, links, footnotes,
+  and any Typst call with a content body (`#underline[…]`, your own `#note[…]`).
+- **Theorems and proofs** from your header's own functions (`#lemma[…]`), or from
+  ctheorems, with titles, nesting and numbering.
+- **Formulas:** inline and display, numbered, multi-line with `&`. Fractions, scripts,
+  roots, accents, `cases`, matrices, `attach`, `lr(…)`, function calls with their
+  options. Symbol names complete as you type (`alpha` → α, `->` → →).
+- **Figures** with captions: pictures copied into the project, CeTZ diagrams.
+- **Labels and references:** labels shown as pills beside the page. `@` offers the
+  labels, or a number: `@Eq. 15`. Ctrl+click follows a reference. Renaming a label
+  takes its references along. BibTeX citations.
+- **Selection, copy and paste** as Typst source, so text from any `.typ` file can be
+  pasted in.
+- **Find and replace** (Ctrl+F, Ctrl+H), on the paper and inside formulas.
+- **Problems:** a block that does not compile shows a red box that opens its Typst.
+  *Next Problem* (F8) visits it, and broken references and duplicate labels.
+- **Outline pane** of the headings as Typst draws them.
+- **Remarks:** notes on a passage or a block, kept beside the text, not in it. They
+  follow the text as you edit it.
+- **Chat with Claude** through your own [Claude Code](https://claude.com/claude-code)
+  login (no API key). Claude reads the paper and can look things up on the web. It
+  can propose remarks, changes to blocks, the header or `refs.bib`, and one edit
+  repeated across the whole paper. Nothing changes until you press *Apply*, and every
+  change can be undone.
+- **Files:** a `.sem` file is a zip with the document, the pictures, `refs.bib` and a
+  generated `main.typ` that compiles with `typst` as is. Existing `.typ` files open as
+  editable documents. Export gives a PDF or a Typst project.
+- **Version history:** every save is a version (git inside the `.sem`). Name
+  versions, open old ones read-only, restore them.
 
 ## Keys
 
@@ -120,7 +70,7 @@ and their own file formats. This editor tries to give you both:
 | `$`, `$$` | inline formula, display formula |
 | `/`, `^`, `_` | fraction, superscript, subscript of what is before the caret (or of the selection) |
 | ← → | move by one place, entering and leaving structures |
-| ↑ ↓ | numerator ↔ denominator, base ↔ scripts, between lines; ↑ into an options tab |
+| ↑ ↓ | numerator ↔ denominator, base ↔ scripts, between lines |
 | Esc | out of the structure the caret is in |
 | Tab, Shift+Tab | next or previous empty slot; indent or outdent a list item |
 | Backspace | after a structure: select it, then delete it |
@@ -128,26 +78,29 @@ and their own file formats. This editor tries to give you both:
 | Ctrl+Enter or double click | edit a diagram's or raw block's source |
 | Ctrl+click, Alt+← | follow a reference, go back |
 | F8, Shift+F8 | next or previous problem |
-| Ctrl+Alt+M | add a remark on the selection or the block |
+| Ctrl+F, Ctrl+H | find, replace |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste (as Typst) |
 | Ctrl+S, Ctrl+O, Ctrl+E | save, open, export PDF |
 
+## Known limits
+
+- The editor compiles each block on its own, so things that need the whole document
+  (a forward `query`, the last page) are approximate on screen. The export is a normal
+  compile.
+- A header template that produces content shows it in every block.
+- Code inside a formula is boxed, so such operators may lose limits or `lr` scaling on
+  screen.
+- Labels made in code (`label("…")`) are not seen.
+
 ## Planned
 
-- Matrices and tables.
-- Selecting precisely across paragraphs, highlighting matching brackets, and putting
-  `lr(…)` around a selection.
-- A keyboard way into labels and options tabs (only a click today).
-- Comparing versions, parallel versions (branches), and saving a copy without its
-  history.
-- Multi-file Typst projects (`#include`), and files named by included files.
-- Editing the arguments of an existing call, and support for more Typst packages.
-- Sharp zooming (vector rendering) and Typst syntax highlighting in the source dialog.
+- Tables, copying parts of equations, Ctrl+B/I on a selection.
+- Comparing versions, branches, saving a copy without history.
+- Multi-file Typst projects (`#include`) and more Typst packages.
 
-What the editor should do is in [`spec.md`](spec.md), how it is built and why in
-[`NOTES.md`](NOTES.md), and what is planned in [`TODO.md`](TODO.md). Bugs and
-requests: GitHub issues.
+What is planned in detail is in [`TODO.md`](TODO.md); how the code is built and why in
+[`NOTES.md`](NOTES.md). Bugs and requests: GitHub issues.
 
 ## Building
 
@@ -187,7 +140,7 @@ caret positions from the layout. The document model, not the Typst source, is th
 of truth.
 
 Most of the code was written with [Claude Code](https://claude.com/claude-code), following
-the specification in `spec.md` and the notes in `NOTES.md`.
+the notes in `NOTES.md`.
 
 ## License
 

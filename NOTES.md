@@ -1,8 +1,8 @@
 # Notes for developers
 
 How the editor is built and why: decisions, pitfalls and facts about Typst that were
-measured, not guessed. The specification is [spec.md](spec.md); history is in git (the
-commit messages say what changed and why).
+measured, not guessed. What the editor does is in [README.md](README.md); history is in
+git (the commit messages say what changed and why).
 
 ## Versions and build
 
