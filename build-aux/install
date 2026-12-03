@@ -8,3 +8,5 @@ cd "$root"
 build-aux/sdk cargo build --release --bin semantic-editor
 flatpak-builder --user --install --force-clean --disable-cache build-dir \
     build-aux/io.github.molnarandris.SemanticEditor.Devel.json
+# Nothing reuses flatpak-builder's state; it grows ~70 MB with each run.
+rm -rf .flatpak-builder
