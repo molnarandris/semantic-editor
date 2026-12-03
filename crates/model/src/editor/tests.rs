@@ -2155,6 +2155,47 @@ fn references() {
     assert_eq!(texts(&e), [""]);
 }
 
+/// References by number: a space after a kind stays in the reference
+/// (`@Eq. 1`); choosing the block labels it if it has no label (`eq-ID`),
+/// one undo step; a space after anything else ends the reference.
+#[test]
+fn references_by_number() {
+    let mut d = Document::empty();
+    let x = d.ident("x");
+    let eq = d.display(vec![x]);
+    let id = eq.id;
+    let t = d.text("");
+    let p = d.paragraph(vec![t]);
+    d.blocks = vec![eq, p];
+    let mut e = Editor::new(d);
+    e.set_caret(e.doc().end_of(&e.doc().blocks[1]));
+    e.insert_text("see @Eq. 1");
+    assert_eq!(e.ref_typing(), Some("Eq. 1".into()));
+    assert!(e.complete_ref_to(id));
+    let label = format!("eq-{}", id.0);
+    assert_eq!(e.doc().blocks[0].label, label);
+    assert_eq!(texts(&e)[1], format!("see @{{{label}}}"));
+    assert_eq!(e.ref_typing(), None);
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(e.doc().blocks[0].label, "");
+    assert_eq!(texts(&e)[1], "see @{Eq. 1}");
+    // Already labelled: its label, nothing added.
+    let mut d = e.doc().clone();
+    d.blocks[0].label = "eq:x".into();
+    let mut e = Editor::new(d);
+    e.set_caret(e.doc().end_of(&e.doc().blocks[1]));
+    e.insert_text(" @eq ");
+    assert_eq!(e.ref_typing(), Some("eq ".into()));
+    assert!(e.complete_ref_to(id));
+    assert_eq!(e.doc().blocks[0].label, "eq:x");
+    assert_eq!(texts(&e)[1], "see @{Eq. 1} @{eq:x}");
+    // A word that names no kind: the space ends the reference.
+    let mut e = Editor::default();
+    e.insert_text("@foo bar");
+    assert_eq!(texts(&e), ["@{foo} bar"]);
+}
+
 /// Following a reference goes to the labelled block (into an environment's
 /// body); Alt+← comes back.
 #[test]

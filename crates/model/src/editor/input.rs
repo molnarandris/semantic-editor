@@ -94,9 +94,18 @@ impl Editor {
             };
             return started && self.input_char(c);
         }
-        // A reference being typed takes label chars; anything else ends it.
-        if self.ref_before().is_some() {
-            if is_label_char(c) {
+        // A reference being typed takes label chars, and one space after a
+        // kind (`@Eq.` + space: a number follows), unless it is a label
+        // (`@lem.` + space, `lem` a label: a sentence ends); anything else
+        // ends it.
+        if let Some((_, label)) = self.ref_before() {
+            let bare = label.trim_end_matches(['.', ':']);
+            let is_label = self.doc.labels().iter().any(|(l, _)| *l == bare);
+            let kind_space = c == ' '
+                && !label.contains(' ')
+                && !is_label
+                && self.doc.is_ref_kind(&label);
+            if is_label_char(c) || kind_space {
                 return self.ref_char(c);
             }
             let ended = self.finish_ref();
@@ -509,6 +518,47 @@ impl Editor {
         };
         self.word = None;
         self.relabel(&path, label, Last::Other)
+    }
+
+    /// Make the reference being typed point at block `block` (chosen by its
+    /// number): to its label, which it first gets if it has none (see
+    /// [`Document::new_label`]); one undo step. The reference is done.
+    pub fn complete_ref_to(&mut self, block: NodeId) -> bool {
+        let Some(label) = self.doc.block(block).map(|b| b.label.clone()) else {
+            return false;
+        };
+        if !label.is_empty() {
+            return self.complete_ref(&label);
+        }
+        let Some(((path, _), label)) = self.ref_before().zip(self.doc.new_label(block)) else {
+            return false;
+        };
+        let Some(at) = self
+            .doc
+            .block(self.caret.block)
+            .and_then(|b| self.doc.inline_at(b, &path))
+        else {
+            return false;
+        };
+        let ops = vec![
+            Op::Insert {
+                seq: Seq::Label(block),
+                index: 0,
+                items: Items::Text(label.clone()),
+            },
+            Op::Replace {
+                seq: Seq::Inlines(at.owner),
+                index: at.index,
+                count: 1,
+                items: Items::Inlines(vec![InlineNode {
+                    id: at.inlines[at.index].id,
+                    kind: Inline::Ref(label),
+                }]),
+            },
+        ];
+        self.word = None;
+        let after = self.caret.clone();
+        self.commit(ops, after, Last::Other)
     }
 
     /// End the reference being typed: a trailing `.` or `:` goes back to

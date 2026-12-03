@@ -153,7 +153,11 @@ structure as soon as it is unambiguous.
   processors.
 - **Labels and references**: labels are pills beside the page, entered only by
   clicking; a label renamed there takes its references along when the caret leaves
-  it. `@` starts a reference with completion of labels and bibliography keys;
+  it. `@` starts a reference with completion of labels and bibliography keys.
+  By number: a kind, a space, the number (`@Eq. 15`, `@Lem 3`, `@Sec 2.1`; any start
+  of the kind's name, and `Thm`), the list showing the blocks of that kind by their
+  current number; Enter, or a space after a number only one has, takes it. A block
+  without a label gets one then (`eq-ID`, `sec-ID`, `lemma-ID`, a suffix if taken).
   Ctrl+click follows it, Alt+← goes back. Jumps land a third down the view.
 - **Selection**: Shift+moves, Shift+click, drag; normalized to whole pieces (whole
   blocks across blocks, within the innermost environment both ends are in: inside

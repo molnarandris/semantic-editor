@@ -473,8 +473,9 @@ impl SemEditor {
     /// The labels offered while a reference is typed: those containing what
     /// was typed, in document order, each with what it labels and its number
     /// once known ("section 2.1", "equation 3", "lemma 1"); then the
-    /// bibliography's keys ("citation").
-    pub(super) fn completions(&self) -> Vec<(String, String)> {
+    /// bibliography's keys ("citation"). After a kind and a space (`@Eq. 1`):
+    /// the blocks of that kind by number instead (see [`Self::number_completions`]).
+    pub(super) fn completions(&self) -> Vec<Completion> {
         let ed = self.editor.borrow();
         let Some(typed) = ed.ref_typing() else {
             return self.name_completions(&ed);
@@ -482,6 +483,9 @@ impl SemEditor {
         if *self.completion_typed.borrow() != typed {
             self.completion.set(0);
             *self.completion_typed.borrow_mut() = typed.clone();
+        }
+        if let Some((kind, number)) = typed.split_once(' ') {
+            return self.number_completions(&ed, kind, number);
         }
         let views = self.views.borrow();
         let numbers: HashMap<&str, String> = views
@@ -502,7 +506,7 @@ impl SemEditor {
                     Some(n) => format!("{kind} {n}"),
                     None => kind.to_string(),
                 };
-                (label.to_string(), desc)
+                Completion::plain(label.to_string(), desc)
             })
             // The paper's labels, from a remark's text.
             .chain(
@@ -512,7 +516,7 @@ impl SemEditor {
                     .filter(|o| o.label.contains(typed.as_str()))
                     .map(|o| {
                         let n: Vec<String> = o.target.value.iter().map(i64::to_string).collect();
-                        (o.label.clone(), format!("{} {}", o.kind, n.join(".")))
+                        Completion::plain(o.label.clone(), format!("{} {}", o.kind, n.join(".")))
                     }),
             )
             // Then the bibliography's keys: citations.
@@ -521,8 +525,61 @@ impl SemEditor {
                     .bib_keys()
                     .into_iter()
                     .filter(|key| key.contains(typed.as_str()))
-                    .map(|key| (key, "citation".to_string())),
+                    .map(|key| Completion::plain(key, "citation".to_string())),
             )
+            .collect()
+    }
+
+    /// The blocks of the kind typed (`Eq.`, `lem`) whose number starts
+    /// with `number`, as last rendered: an exact match first, then in
+    /// document order. Picking one references it by its label (made if it
+    /// has none).
+    fn number_completions(&self, ed: &model::Editor, kind: &str, number: &str) -> Vec<Completion> {
+        let numbers = self.block_numbers(ed);
+        let mut list: Vec<(bool, Completion)> = ed
+            .doc()
+            .referable()
+            .into_iter()
+            .filter_map(|block| {
+                let k = model::ref_kind(&block.kind)?;
+                let n = numbers.get(&block.id)?;
+                if !model::kind_matches(k, kind) || !n.starts_with(number) {
+                    return None;
+                }
+                let mut name = k.chars();
+                let name: String = name.next()?.to_uppercase().chain(name).collect();
+                let completion = Completion {
+                    key: format!("{}{}", jobs::NUMBER_LABEL, block.id.0),
+                    shown: format!("{name} {n}"),
+                    desc: block.label.clone(),
+                };
+                Some((*n != number, completion))
+            })
+            .collect();
+        list.sort_by_key(|(inexact, _)| *inexact);
+        list.into_iter().map(|(_, c)| c).collect()
+    }
+
+    /// The number of every numbered block, as last rendered ("2.1"), by
+    /// block: labelled ones by their label, the others by their hidden
+    /// number label (see [`jobs::NUMBER_LABEL`]).
+    fn block_numbers(&self, ed: &model::Editor) -> HashMap<NodeId, String> {
+        let by_label: HashMap<&str, NodeId> = ed
+            .doc()
+            .labels()
+            .into_iter()
+            .map(|(label, block)| (label, block.id))
+            .collect();
+        let views = self.views.borrow();
+        views
+            .iter()
+            .flat_map(|v| &v.targets)
+            .filter_map(|t| {
+                let block = jobs::number_label_block(&t.label)
+                    .or_else(|| by_label.get(t.label.as_str()).copied())?;
+                let n: Vec<String> = t.value.iter().map(i64::to_string).collect();
+                Some((block, n.join(".")))
+            })
             .collect()
     }
 
@@ -531,7 +588,7 @@ impl SemEditor {
     /// the document uses most first, then plain names before variants
     /// (`arrow` before `arrow.r`), shorter first. Each with its char, or
     /// "function"/"operator".
-    fn name_completions(&self, ed: &model::Editor) -> Vec<(String, String)> {
+    fn name_completions(&self, ed: &model::Editor) -> Vec<Completion> {
         let Some(typed) = ed.name_typing().filter(|t| t.chars().count() >= 2) else {
             return vec![];
         };
@@ -554,12 +611,14 @@ impl SemEditor {
             .collect();
         list.sort_by_key(|(n, name, _)| (*n, name.matches('.').count(), name.len()));
         list.into_iter()
-            .map(|(_, name, desc)| (name.clone(), desc.clone()))
+            .map(|(_, name, desc)| Completion::plain(name.clone(), desc.clone()))
             .collect()
     }
 
     /// Keys for the completion list while it shows: ↑/↓ choose, Enter or
-    /// Tab take the chosen label. Returns whether the key was used.
+    /// Tab take the chosen entry; a space after a number that names
+    /// exactly one block (`@Eq. 15` + space) takes that one, the space
+    /// typed after it. Returns whether the key was used.
     fn completion_key(&self, key: gdk::Key) -> bool {
         let list = self.completions();
         if list.is_empty() {
@@ -570,7 +629,24 @@ impl SemEditor {
             gdk::Key::Down => self.completion.set((i + 1) % list.len()),
             gdk::Key::Up => self.completion.set((i + list.len() - 1) % list.len()),
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab => {
-                self.choose_completion(&list[i].0);
+                self.choose_completion(&list[i].key);
+                return true;
+            }
+            gdk::Key::space => {
+                let typed = self.editor.borrow().ref_typing();
+                let Some((_, number)) = typed.as_deref().and_then(|t| t.split_once(' ')) else {
+                    return false;
+                };
+                let exact: Vec<_> = list
+                    .iter()
+                    .filter(|c| c.shown.rsplit(' ').next() == Some(number))
+                    .collect();
+                let [one] = exact[..] else {
+                    return false;
+                };
+                self.choose_completion(&one.key);
+                self.editor.borrow_mut().insert_text(" ");
+                self.after_command(true);
                 return true;
             }
             _ => return false,
@@ -579,12 +655,17 @@ impl SemEditor {
         true
     }
 
-    pub(super) fn choose_completion(&self, label: &str) {
+    /// Take a completion by its key: a label (or name), or a block by its
+    /// hidden number label.
+    pub(super) fn choose_completion(&self, key: &str) {
         let mut ed = self.editor.borrow_mut();
         if ed.ref_typing().is_some() {
-            ed.complete_ref(label);
+            match jobs::number_label_block(key) {
+                Some(block) => ed.complete_ref_to(block),
+                None => ed.complete_ref(key),
+            };
         } else {
-            ed.complete_name(label);
+            ed.complete_name(key);
         }
         drop(ed);
         self.after_command(true);
@@ -727,4 +808,23 @@ impl Moved {
 fn top_block(ed: &Editor) -> Option<NodeId> {
     let doc = ed.doc();
     doc.top_index(ed.caret().block).map(|i| doc.blocks[i].id)
+}
+
+/// An entry of the completion list: what it shows, what it is, and the key
+/// taking it (see [`SemEditor::choose_completion`]).
+pub(super) struct Completion {
+    pub key: String,
+    pub shown: String,
+    pub desc: String,
+}
+
+impl Completion {
+    /// An entry taken by what it shows (a label, a name).
+    fn plain(shown: String, desc: String) -> Self {
+        Self {
+            key: shown.clone(),
+            shown,
+            desc,
+        }
+    }
 }

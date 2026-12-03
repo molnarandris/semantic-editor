@@ -53,11 +53,14 @@ impl SemEditor {
         let shown = completions.len().min(SHOWN_ROWS);
         let first = chosen.saturating_sub(shown - 1);
         let labels = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
-        for (label, desc) in completions.iter().skip(first).take(shown) {
-            let name = gtk::Label::builder().label(label).xalign(0.0).build();
+        for completion in completions.iter().skip(first).take(shown) {
+            let name = gtk::Label::builder()
+                .label(&completion.shown)
+                .xalign(0.0)
+                .build();
             labels.add_widget(&name);
             let what = gtk::Label::builder()
-                .label(desc)
+                .label(&completion.desc)
                 .xalign(0.0)
                 .css_classes(["dim-label"])
                 .build();
@@ -66,7 +69,7 @@ impl SemEditor {
             row_box.append(&what);
             let row = gtk::ListBoxRow::builder()
                 .child(&row_box)
-                .name(label)
+                .name(&completion.key)
                 .can_focus(false)
                 .build();
             list.append(&row);

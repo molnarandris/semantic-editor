@@ -6,6 +6,7 @@ mod editor;
 mod files;
 mod history;
 mod ops;
+mod refkinds;
 mod remarks;
 mod selection;
 mod symbols;
@@ -19,6 +20,7 @@ pub use editor::{
 pub use files::{Files, SCRATCH_DIR, is_scratch};
 pub use history::History;
 pub use ops::{Items, Op, OpError, Seq};
+pub use refkinds::{kind_matches, ref_kind};
 pub use remarks::{Anchor, Point, Remark};
 pub use selection::{Fragment, SelRange, Selection};
 pub use symbols::OPERATORS;
