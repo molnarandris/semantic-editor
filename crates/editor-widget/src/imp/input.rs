@@ -184,12 +184,13 @@ impl SemEditor {
                     // To the paper's label, from a remark's text (Ctrl+click)
                     // or a chat answer (read-only: a click).
                     obj.emit_by_name::<()>("follow-outside", &[&label]);
-                } else if imp.editor.borrow().read_only()
+                } else if (ctrl || imp.editor.borrow().read_only())
                     && let Some(url) = imp.link_at(x, y)
                     && let Some(id) = url.strip_prefix("block:")
                     && let Ok(id) = id.trim().parse::<u64>()
                 {
-                    // To a block of the paper, from a chat answer.
+                    // To a block of the paper: a click in a chat answer,
+                    // Ctrl+click elsewhere (a remark's text).
                     obj.emit_by_name::<()>("follow-place", &[&id]);
                 } else if ctrl && let Some(url) = imp.link_at(x, y) {
                     // Ctrl+click on a web link: open it.

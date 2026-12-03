@@ -27,6 +27,9 @@ pub enum RemarkAction {
     /// Go to the paper's block with this label (Ctrl+click on a reference
     /// to it in a card).
     FollowRef(String),
+    /// Go to the paper's block with this id (Ctrl+click on a link to it,
+    /// `#link("block:17")`, in a card).
+    FollowBlock(model::NodeId),
 }
 
 type Callback = Rc<RefCell<Option<Box<dyn Fn(RemarkAction)>>>>;
@@ -309,6 +312,12 @@ impl RemarksPane {
         text.connect_follow_outside(move |_, label| {
             if let Some(f) = on_action.borrow().as_ref() {
                 f(RemarkAction::FollowRef(label.to_string()));
+            }
+        });
+        let on_action = self.on_action.clone();
+        text.connect_follow_place(move |_, id| {
+            if let Some(f) = on_action.borrow().as_ref() {
+                f(RemarkAction::FollowBlock(id));
             }
         });
         if editable {

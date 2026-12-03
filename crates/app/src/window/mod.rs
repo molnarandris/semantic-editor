@@ -280,6 +280,13 @@ impl Window {
                 this.update_remarks();
             }
         });
+        // A link to a block in the paper itself (Ctrl+click): go there.
+        let weak = Rc::downgrade(self);
+        self.editor.connect_follow_place(move |_, id| {
+            if let Some(this) = weak.upgrade() {
+                this.go_to_place(chat::Place::Block(id));
+            }
+        });
         // The conversation is saved with the paper: a change is unsaved.
         let weak = Rc::downgrade(self);
         self.chat.connect_changed(move || {
@@ -485,6 +492,7 @@ impl Window {
                         this.editor.grab_focus();
                     }
                 }
+                RemarkAction::FollowBlock(id) => this.go_to_place(chat::Place::Block(id)),
             }
         });
         let weak = Rc::downgrade(self);

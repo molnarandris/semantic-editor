@@ -1016,6 +1016,10 @@ impl SemEditor {
 
     /// Open `url` in the browser (through the portal in the Flatpak).
     fn open_link(&self, url: &str) {
+        // A link to a block is followed in the app, never by the system.
+        if url.starts_with("block:") {
+            return;
+        }
         let window = self.obj().root().and_downcast::<gtk::Window>();
         gtk::UriLauncher::new(url).launch(window.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
     }
