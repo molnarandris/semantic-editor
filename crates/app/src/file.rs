@@ -2,6 +2,7 @@
 //! version, the Typst version the document was written with, the header
 //! and the blocks (with their ids; other nodes' ids are regenerated on load);
 //! `remarks.json` the remarks (if any, see [`remarks_to_json`]);
+//! `chat.json` the conversation with Claude (if any; kept, not versioned);
 //! `main.typ` is the document as Typst, written on every save so the
 //! unzipped folder compiles as is (not read back); every other entry is a
 //! project file at its path (`images/chain.png`), except the version
@@ -23,6 +24,7 @@ pub const FORMAT_VERSION: u32 = 1;
 const DOCUMENT: &str = "document.json";
 const MAIN: &str = "main.typ";
 const REMARKS: &str = "remarks.json";
+const CHAT: &str = "chat.json";
 
 /// A remark in `remarks.json`: on block `block`, or on the range between
 /// two caret positions, `start` in it and `end` in `end_block` (if given,
@@ -273,9 +275,13 @@ pub fn snapshot(doc: &Document) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-/// The project zip of a document: its [`snapshot`] and its `history` (if
-/// it has one).
-pub fn to_zip(doc: &Document, history: Option<&History>) -> Result<Vec<u8>, String> {
+/// The project zip of a document: its [`snapshot`], its `history` (if it
+/// has one) and the conversation `chat` (`chat.json`, if any).
+pub fn to_zip(
+    doc: &Document,
+    history: Option<&History>,
+    chat: Option<&str>,
+) -> Result<Vec<u8>, String> {
     let git = history
         .map(History::entries)
         .transpose()?
@@ -291,7 +297,10 @@ pub fn to_zip(doc: &Document, history: Option<&History>) -> Result<Vec<u8>, Stri
         for (path, bytes) in snapshot(doc) {
             add(&path, &bytes)?;
         }
-        // Scratch files: kept, not versioned.
+        // The chat and scratch files: kept, not versioned.
+        if let Some(chat) = chat {
+            add(CHAT, chat.as_bytes())?;
+        }
         for (path, bytes) in doc.files.iter() {
             if model::is_scratch(path) && safe_path(path) {
                 add(path, bytes)?;
@@ -339,7 +348,7 @@ fn read_remarks(doc: &mut Document, bytes: Option<Vec<u8>>) -> Result<(), String
 
 /// Read a project zip: its document with its files, and its history (an
 /// empty one if it has none).
-pub fn from_zip(bytes: &[u8]) -> Result<(Document, History), String> {
+pub fn from_zip(bytes: &[u8]) -> Result<(Document, History, Option<String>), String> {
     let not_sem = |e: zip::result::ZipError| format!("not a valid .sem file: {e}");
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(not_sem)?;
     let count = zip.len();
@@ -350,7 +359,7 @@ pub fn from_zip(bytes: &[u8]) -> Result<(Document, History), String> {
         entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         Ok((name, bytes))
     };
-    let (mut json, mut remarks) = (None, None);
+    let (mut json, mut remarks, mut chat) = (None, None, None);
     let mut files = model::Files::default();
     let mut git = vec![];
     for i in 0..count {
@@ -358,6 +367,7 @@ pub fn from_zip(bytes: &[u8]) -> Result<(Document, History), String> {
         match name.as_str() {
             DOCUMENT => json = Some(bytes),
             REMARKS => remarks = Some(bytes),
+            CHAT => chat = String::from_utf8(bytes).ok(),
             MAIN => {}
             _ if name.ends_with('/') => {}
             _ if !safe_path(&name) => return Err(format!("not a valid .sem file: entry {name}")),
@@ -376,7 +386,7 @@ pub fn from_zip(bytes: &[u8]) -> Result<(Document, History), String> {
         true => History::new()?,
         false => History::from_entries(&git)?,
     };
-    Ok((doc, history))
+    Ok((doc, history, chat))
 }
 
 #[cfg(test)]
@@ -505,8 +515,9 @@ mod tests {
         doc.files.insert("scratch/scan.png", vec![1, 2]);
         let history = History::new().unwrap();
         history.commit(&snapshot(&doc), "Ada", "Saved").unwrap();
-        let zip = to_zip(&doc, Some(&history)).unwrap();
-        let (back, back_history) = from_zip(&zip).unwrap();
+        let zip = to_zip(&doc, Some(&history), Some("[]")).unwrap();
+        let (back, back_history, chat) = from_zip(&zip).unwrap();
+        assert_eq!(chat.as_deref(), Some("[]"));
         assert_eq!(
             back_history.versions().unwrap(),
             history.versions().unwrap()
@@ -578,7 +589,7 @@ mod tests {
             end: point(&doc, b2, 3),
         };
         doc.add_remark(anchor, "Both.");
-        let (back, _) = from_zip(&to_zip(&doc, None).unwrap()).unwrap();
+        let (back, _, _) = from_zip(&to_zip(&doc, None, None).unwrap()).unwrap();
         let (a, b) = back.remark_range(&back.remarks[0]).unwrap();
         assert_eq!((a.block, a.offset, b.block, b.offset), (b1, 2, b2, 3));
     }
@@ -627,8 +638,8 @@ mod tests {
         let gone = model::NodeId(10_000);
         doc.add_remark(model::Anchor::Block(gone), "Detached.");
         doc.remarks[1].resolved = true;
-        let zip = to_zip(&doc, None).unwrap();
-        let (mut back, _) = from_zip(&zip).unwrap();
+        let zip = to_zip(&doc, None, None).unwrap();
+        let (mut back, _, _) = from_zip(&zip).unwrap();
         assert_eq!(back.remarks.len(), 3);
         let (a, b) = back.remark_range(&back.remarks[0]).unwrap();
         assert_eq!((a.block, a.offset, b.offset), (para, 1, 4));

@@ -71,7 +71,7 @@ impl Window {
                 }
                 Err(_) => Err("the file is not UTF-8 text".to_string()),
             },
-            Ok((bytes, _)) => file::from_zip(&bytes).map(|(doc, h)| (doc, Some(h))),
+            Ok((bytes, _)) => file::from_zip(&bytes).map(|(doc, h, c)| (doc, Some((h, c)))),
             Err(e) => Err(e.to_string()),
         };
         match result {
@@ -82,9 +82,18 @@ impl Window {
                 *self.imported.borrow_mut() = stem;
                 self.update_title();
             }
-            Ok((doc, history)) => {
+            Ok((doc, saved)) => {
+                let (history, chat) = saved.unzip();
                 self.close_block_editor();
                 self.set_document(doc, Some(file), history);
+                // The conversation saved with it.
+                if let Some(chat) = chat.flatten()
+                    && let Err(e) = self.chat.restore(&chat)
+                {
+                    self.toast(&format!("The saved conversation could not be read: {e}"));
+                }
+                self.chat.mark_saved();
+                self.update_title();
             }
             Err(e) => self.toast(&format!("Could not open the file: {e}")),
         }
@@ -175,11 +184,13 @@ impl Window {
                     self.toast(&format!("Saved without a new version: {e}"));
                 }
             }
-            file::to_zip(&self.editor.document(), history.as_ref())
+            let chat = self.chat.to_json();
+            file::to_zip(&self.editor.document(), history.as_ref(), chat.as_deref())
         };
         match async { write_file(&file, zip?).await }.await {
             Ok(()) => {
                 *self.saved.borrow_mut() = saved;
+                self.chat.mark_saved();
                 *self.file.borrow_mut() = Some(file);
                 *self.imported.borrow_mut() = None;
                 self.update_title();

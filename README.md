@@ -65,7 +65,8 @@ and their own file formats. This editor tries to give you both:
   and so can Claude Code in a terminal (its cards show in the window's chat, "From
   Claude Code"). Add it once with
   `claude mcp add semantic-editor -- flatpak run --command=semantic-editor-mcp io.github.molnarandris.SemanticEditor.Devel`.
-- **Files:** a `.sem` file is a zip with the document, the pictures, `refs.bib` and a
+- **Files:** a `.sem` file is a zip with the document, the pictures, `refs.bib`, the
+  conversation with Claude (kept, not in the versions) and a
   generated `main.typ` that compiles with `typst` as is. Existing `.typ` files open as
   editable documents. Export gives a PDF or a Typst project.
 - **Version history:** every save is a version (git inside the `.sem`). Name

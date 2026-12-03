@@ -280,6 +280,13 @@ impl Window {
                 this.update_remarks();
             }
         });
+        // The conversation is saved with the paper: a change is unsaved.
+        let weak = Rc::downgrade(self);
+        self.chat.connect_changed(move || {
+            if let Some(this) = weak.upgrade() {
+                this.update_title();
+            }
+        });
         let weak = Rc::downgrade(self);
         self.chat.connect_context(move || match weak.upgrade() {
             Some(this) => (this.editor.full_header(), this.editor.outside_labels()),
@@ -690,8 +697,10 @@ impl Window {
         let open = self.editor.document().remarks.iter().any(|r| !r.resolved);
         self.split_remarks.set_show_sidebar(open);
         self.right_pages.set_visible_child_name("remarks");
-        // A conversation is not kept: a new document starts without one.
+        // A new document starts without a conversation (an opened one gets
+        // its saved one after this).
         self.chat.clear();
+        self.chat.mark_saved();
         self.find_bar.widget.set_reveal_child(false);
         self.editor.set_places(vec![]);
     }
@@ -899,6 +908,7 @@ impl Window {
             || doc.blocks != saved.1
             || doc.files != saved.2
             || doc.remarks != saved.3
+            || self.chat.is_unsaved()
     }
 
     /// File name without extension, for titles and export names.

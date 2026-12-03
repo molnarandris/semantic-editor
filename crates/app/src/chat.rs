@@ -5,17 +5,20 @@
 //! web search and reading web pages.
 //! The conversation is not saved (the user wants it throw-away).
 
+use serde::{Deserialize, Serialize};
+
 use crate::replace::Pair;
 
 /// Who wrote a message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Author {
     User,
     Claude,
 }
 
 /// What a question is about: the selection as Typst and where it is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Quote {
     /// Where the selection is, e.g. `in section "Results", in this
     /// theorem: …` (see [`place`]).
@@ -23,11 +26,27 @@ pub struct Quote {
     pub source: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub author: Author,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<Quote>,
+}
+
+/// A conversation as `chat.json` in the `.sem` file; `None` if empty.
+pub fn to_json(messages: &[Message]) -> Option<String> {
+    if messages.is_empty() {
+        return None;
+    }
+    let mut out = serde_json::to_string_pretty(messages).expect("messages always serialize");
+    out.push('\n');
+    Some(out)
+}
+
+/// A conversation read from `chat.json`.
+pub fn from_json(text: &str) -> Result<Vec<Message>, String> {
+    serde_json::from_str(text).map_err(|e| format!("not a valid conversation: {e}"))
 }
 
 /// Replaces Claude Code's own system prompt.
@@ -1037,6 +1056,31 @@ mod tests {
         assert_eq!(local[tools + 1], "WebSearch,WebFetch", "the web only");
         let allowed = local.iter().position(|a| a == "--allowedTools").unwrap();
         assert!(local[allowed + 1].starts_with("WebSearch,WebFetch,mcp__paper__read_paper,"));
+    }
+
+    /// A conversation is saved as `chat.json` and reads back the same; an
+    /// empty one is not saved.
+    #[test]
+    fn conversations_are_saved() {
+        let messages = vec![
+            user(
+                "Why?",
+                Some(Quote {
+                    place: "in this lemma".into(),
+                    source: "$x$".into(),
+                }),
+            ),
+            Message {
+                author: Author::Claude,
+                text: "Because.".into(),
+                quote: None,
+            },
+        ];
+        let json = to_json(&messages).unwrap();
+        assert!(json.contains("\"author\": \"claude\""));
+        assert_eq!(from_json(&json).unwrap(), messages);
+        assert_eq!(to_json(&[]), None);
+        assert!(from_json("{").is_err());
     }
 
     /// Proposals made with tools are written into the answer as markup that

@@ -164,6 +164,12 @@ pub struct ChatPane {
     /// the text before them; text after them ("Let me look.") goes.
     answer_text: RefCell<String>,
     kept: Cell<usize>,
+    /// Changes of the conversation (messages added, taken back, cleared)
+    /// and how many there were when the paper was saved or opened (it is
+    /// saved with it); `on_change` is called after each.
+    changes: Cell<u64>,
+    saved_changes: Cell<u64>,
+    on_change: RefCell<Option<Box<dyn Fn()>>>,
     context: RefCell<Option<Context>>,
     /// Go to a place of the paper (a click on a reference or a link in an
     /// answer).
@@ -335,6 +341,9 @@ impl ChatPane {
             window: Cell::new(0),
             answer_text: RefCell::default(),
             kept: Cell::new(0),
+            changes: Cell::new(0),
+            saved_changes: Cell::new(0),
+            on_change: RefCell::default(),
             context: RefCell::default(),
             follow: Rc::default(),
             remark_hooks: RefCell::default(),
@@ -399,6 +408,7 @@ impl ChatPane {
         self.empty.set_visible(false);
         self.append(&m, None);
         self.messages.borrow_mut().push(m);
+        self.changed();
     }
 
     /// The paper's header and labels to check a proposal with: the header
@@ -488,6 +498,47 @@ impl ChatPane {
         self.list.append(&self.empty);
         self.empty.set_visible(true);
         self.messages.borrow_mut().clear();
+        self.changed();
+    }
+
+    /// The conversation as `chat.json`, `None` if there is none.
+    pub fn to_json(&self) -> Option<String> {
+        chat::to_json(&self.messages.borrow())
+    }
+
+    /// Show conversation `json` (from `chat.json`) in place of this one.
+    pub fn restore(&self, json: &str) -> Result<(), String> {
+        let messages = chat::from_json(json)?;
+        self.clear();
+        self.empty.set_visible(messages.is_empty());
+        for m in &messages {
+            self.append(m, None);
+        }
+        *self.messages.borrow_mut() = messages;
+        self.changed();
+        Ok(())
+    }
+
+    /// The conversation is as saved (with the paper, or just opened).
+    pub fn mark_saved(&self) {
+        self.saved_changes.set(self.changes.get());
+    }
+
+    /// Whether the conversation changed since it was saved.
+    pub fn is_unsaved(&self) -> bool {
+        self.changes.get() != self.saved_changes.get()
+    }
+
+    /// Call `f` after each change of the conversation.
+    pub fn connect_changed(&self, f: impl Fn() + 'static) {
+        *self.on_change.borrow_mut() = Some(Box::new(f));
+    }
+
+    fn changed(&self) {
+        self.changes.set(self.changes.get() + 1);
+        if let Some(f) = self.on_change.borrow().as_ref() {
+            f();
+        }
     }
 
     /// Stop shading a replacement's places, if any are.
@@ -609,6 +660,7 @@ impl ChatPane {
         *self.asked_paintable.borrow_mut() = picture;
         self.empty.set_visible(false);
         self.messages.borrow_mut().push(question);
+        self.changed();
         let answer = self.answer_label();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move { run(weak, prompt, answer).await });
@@ -659,7 +711,9 @@ impl ChatPane {
         if text.trim().is_empty() {
             // No answer: the question goes back into the input box.
             self.list.remove(answer);
-            if let Some(question) = self.messages.borrow_mut().pop() {
+            let question = self.messages.borrow_mut().pop();
+            if let Some(question) = question {
+                self.changed();
                 if let Some(last) = self.list.last_child() {
                     self.list.remove(&last);
                 }
@@ -677,6 +731,7 @@ impl ChatPane {
             };
             self.append(&m, None);
             self.messages.borrow_mut().push(m);
+            self.changed();
         }
         if let Some(e) = &error {
             self.status.set_label(e);
