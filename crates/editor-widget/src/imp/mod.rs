@@ -248,7 +248,11 @@ pub struct SemEditor {
     /// and the pop-up showing the list (see `popup.rs`).
     completion: Cell<usize>,
     completion_typed: RefCell<String>,
-    popup: OnceCell<(gtk::Popover, gtk::ListBox)>,
+    /// The completion pop-up: its list and the preview under it.
+    popup: OnceCell<(gtk::Popover, gtk::ListBox, gtk::Picture)>,
+    /// The completion previewed (shown, or waiting to show) and the wait.
+    preview_key: RefCell<Option<String>>,
+    preview_timer: RefCell<Option<glib::SourceId>>,
     /// The selection pop-up (see `selection_popup.rs`), the selection it
     /// is for (anchor, caret) and the wait before it shows.
     sel_popup: RefCell<Option<gtk::Popover>>,
@@ -440,7 +444,7 @@ impl ObjectImpl for SemEditor {
             im.set_client_widget(None::<&gtk::Widget>);
         }
         self.stop_blink();
-        if let Some((popup, _)) = self.popup.get() {
+        if let Some((popup, ..)) = self.popup.get() {
             popup.unparent();
         }
         self.hide_selection_popup();
@@ -490,7 +494,7 @@ impl WidgetImpl for SemEditor {
             self.submit_blocks(true);
         }
         self.configure_adjustments(width as f64, height as f64);
-        if let Some((popup, _)) = self.popup.get() {
+        if let Some((popup, ..)) = self.popup.get() {
             popup.present();
         }
         if let Some(popup) = self.sel_popup.borrow().as_ref() {

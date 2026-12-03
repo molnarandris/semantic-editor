@@ -22,7 +22,13 @@ enum Quoted {
     Range(CursorPath, CursorPath),
     /// Top-level blocks, first to last, whole.
     Blocks(usize, usize),
+    /// One block at any depth (its lines, inside an environment), at most
+    /// [`PREVIEW_MAX_PT`] of it: a reference's target.
+    Block(NodeId),
 }
+
+/// The most of a block a reference's preview shows, pt.
+const PREVIEW_MAX_PT: f64 = 120.0;
 
 /// Space kept around the lines cut out, pt.
 const QUOTE_PAD_PT: f64 = 2.0;
@@ -75,6 +81,7 @@ impl SemEditor {
         let (first, last) = match quoted {
             Quoted::Range(first, last) => (first, last),
             &Quoted::Blocks(i, j) => return (i..=j).map(whole).collect(),
+            &Quoted::Block(id) => return Some(vec![self.block_span(id)?]),
         };
         let (i, j) = {
             let ed = self.editor.borrow();
@@ -91,6 +98,34 @@ impl SemEditor {
             s.bottom = bottom;
         }
         Some(spans)
+    }
+
+    /// Block `id` as a piece: a top-level block whole, a nested one from
+    /// its first line's top to its last line's bottom; cut at
+    /// [`PREVIEW_MAX_PT`].
+    fn block_span(&self, id: NodeId) -> Option<Span> {
+        let (index, nested) = {
+            let ed = self.editor.borrow();
+            let doc = ed.doc();
+            let index = doc.top_index(id)?;
+            let nested = doc.blocks[index].id != id;
+            (index, nested.then(|| doc.block(id).cloned()).flatten())
+        };
+        let (top, bottom) = match nested {
+            None => (0.0, self.views.borrow().get(index)?.height_pt()),
+            Some(block) => {
+                let stops = self.block_stops(index);
+                let inside = stops.iter().filter(|s| block.contains(s.cursor.block));
+                inside.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| {
+                    (a.min(s.top), b.max(s.bottom))
+                })
+            }
+        };
+        (top < bottom).then_some(Span {
+            index,
+            top,
+            bottom: bottom.min(top + PREVIEW_MAX_PT),
+        })
     }
 
     /// The top of the line before the one `at` is on and the bottom of the
@@ -168,6 +203,11 @@ impl SemEditor {
     /// Remark `id`'s quotation (see `quote`).
     pub(crate) fn remark_quote(&self, id: u64) -> Option<(gdk::Texture, f64)> {
         self.quote(&self.remark_quoted(id)?)
+    }
+
+    /// A picture of block `id` (see `quote`), for a reference's preview.
+    pub(crate) fn block_preview(&self, id: NodeId) -> Option<(gdk::Texture, f64)> {
+        self.quote(&Quoted::Block(id))
     }
 
     /// The selection's quotation (see `quote`).

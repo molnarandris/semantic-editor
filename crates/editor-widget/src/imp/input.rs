@@ -132,7 +132,7 @@ impl SemEditor {
                     im.focus_out();
                 }
                 imp.stop_blink();
-                if let Some((popup, _)) = imp.popup.get() {
+                if let Some((popup, ..)) = imp.popup.get() {
                     popup.popdown();
                 }
                 imp.hide_selection_popup();
