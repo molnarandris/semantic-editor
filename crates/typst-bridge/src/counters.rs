@@ -611,4 +611,26 @@ mod tests {
         );
         assert_eq!(doc.pages()[0].frame.size(), plain.pages()[0].frame.size());
     }
+
+    /// A reference half typed (`@Eq.`) or by number (`@Eq. 18`) has no
+    /// target yet: it shows red, the block still compiles (it failed with
+    /// "label <Eq> does not exist").
+    #[test]
+    fn half_typed_references_show_red() {
+        let mut world = BridgeWorld::new();
+        for label in ["Eq.", "Eq. 18", "lem:"] {
+            let mut d = model::Document::empty();
+            let (see, r) = (d.text("See "), d.reference(label));
+            let p = d.paragraph(vec![see, r]);
+            let (snippet, _) = crate::serialize_block_styled(&p, crate::Style::Readable);
+            let around = Around {
+                header: HEADER.into(),
+                prefix: missing_ref(label),
+                ..Around::default()
+            };
+            let mut text = String::new();
+            page_text(&compile_block(&mut world, &around, &snippet).pages()[0].frame, &mut text);
+            assert_eq!(text, format!("See @{label}"), "{snippet}");
+        }
+    }
 }

@@ -683,7 +683,8 @@ impl Writer {
     /// is wrapped in `sem-code`, whose box carries its span (the glyphs come
     /// from the target's supplement and numbering); one with no label yet
     /// shows a grey `@`. Exported as `@label`, or `#ref(<label>)` when the
-    /// text after it would continue the label.
+    /// text after it would continue the label, or `#ref(label("…"))` when
+    /// `@` cannot name it (`Eq.` half typed, `Eq. 15` by number).
     fn reference(&mut self, label: &str, next: &str) {
         let mut chars = next.chars();
         let continues =
@@ -701,6 +702,16 @@ impl Writer {
                 self.out.push(']');
             }
             (Style::Readable, true) => self.out.push_str("\\@"),
+            // Not a label `@…` can name: half typed (`Eq.`, ending where
+            // Typst would cut it off) or by number (`Eq. 15`).
+            (Style::Readable, false)
+                if label.ends_with(['.', ':'])
+                    || !label.chars().all(|c| c.is_alphanumeric() || "-_.:".contains(c)) =>
+            {
+                self.out.push_str("#ref(label(");
+                self.out.push_str(&quoted(label));
+                self.out.push_str("))");
+            }
             (Style::Readable, false) if joins => {
                 self.out.push_str("#ref(<");
                 self.out.push_str(label);
