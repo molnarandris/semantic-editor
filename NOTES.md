@@ -83,7 +83,7 @@ git (the commit messages say what changed and why).
   another paper). A changed end state ripples down one compile at a time, an
   unchanged one stops it. A failed block passes its start state on. Saved label
   targets seed the reference stand-ins the same way. FT (446 blocks, 2026-12-07):
-  first open 573 compiles / 9.1 s, with saved counters 446 / 5.2 s. Forced re-renders clear the views' submitted
+  first open 573 compiles / 7.4 s, with saved counters 446 / 2.4 s (4 threads). Forced re-renders clear the views' submitted
   snippets rather than passing a flag.
 - Failed pieces: errors come back with their place (`compile_located`, the error's
   span then its trace); the innermost node there is blamed if it is a code piece or
@@ -201,9 +201,12 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Pop-ups that never take focus** (completion list, selection pop-up: focusless
   `gtk::Popover`, buttons `can_focus(false)`): the editor keeps the keys and the input
   method; drawn in the widget they were cut to its size.
-- **One compile thread for all editors** (`WORKER`): paper, remark cards, chat and
+- **One compile worker for all editors** (`WORKER`): paper, remark cards, chat and
   old versions submit with an owner id; block ids of different editors may clash, so
-  jobs are replaced by owner and block. The render cache is shared.
+  jobs are replaced by owner and block. Up to 4 threads (cores − 1), each with its own
+  world, take jobs from one queue and share the render cache; results come back out
+  of order and carry their generation. The widget searches for blocks to compile once
+  per burst of results (idle), not per result: per result it was 7 ms × 446 blocks.
 - **A caret move is cheap** (`after_move`): it skips the search for blocks to compile
   unless it edited, so a held arrow key is drawn while held (GTK 4 has no key-repeat
   flag).

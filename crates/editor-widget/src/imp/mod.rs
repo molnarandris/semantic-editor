@@ -249,6 +249,9 @@ pub struct SemEditor {
     goal_x: Cell<Option<f64>>,
     /// Scroll the caret into view when its block is rendered.
     reveal: Cell<bool>,
+    /// A search for blocks to compile is due once the results that came
+    /// in are handled (see `on_result`).
+    submit_due: Cell<bool>,
     /// The caret jumped (to a heading, a reference's target, back): the
     /// next reveal puts it a third down the view.
     reveal_third: Cell<bool>,

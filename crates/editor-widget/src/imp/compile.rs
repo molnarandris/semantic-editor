@@ -573,8 +573,10 @@ impl SemEditor {
         }
         if chained {
             // The next counter-sensitive block can go now; a block with a
-            // failed piece goes again, the piece showing its source.
-            self.submit_blocks(false);
+            // failed piece goes again, the piece showing its source. Once
+            // for all results that came in together: the search builds
+            // every block's source (7 ms a result in a 446-block paper).
+            self.submit_after_results();
         }
         let obj = self.obj();
         obj.queue_resize();
@@ -592,6 +594,19 @@ impl SemEditor {
             self.update_im_location();
             self.update_completions();
         }
+    }
+
+    fn submit_after_results(&self) {
+        if self.submit_due.replace(true) {
+            return;
+        }
+        let obj = self.obj().downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(obj) = obj.upgrade() {
+                obj.imp().submit_due.set(false);
+                obj.imp().submit_blocks(false);
+            }
+        });
     }
 
     /// Blame the failed compile of `view` (`errors`, each `at` a place in
