@@ -79,6 +79,9 @@ pub struct Window {
     problem_toast: RefCell<Option<adw::Toast>>,
     /// The find bar above the paper.
     find_bar: FindBar,
+    /// The remark cards' and the chat's refresh, waiting for the paper's
+    /// renders to pause (see [`Self::refresh_quotes`]).
+    quotes_pending: RefCell<Option<glib::SourceId>>,
 }
 
 fn spawn(future: impl Future<Output = ()> + 'static) {
@@ -249,6 +252,7 @@ impl Window {
             block_editor: RefCell::new(None),
             problem_toast: RefCell::new(None),
             find_bar,
+            quotes_pending: RefCell::new(None),
         });
         this.add_actions();
         this.connect_signals();
@@ -808,8 +812,26 @@ impl Window {
         self.refresh_quotes();
     }
 
-    /// The remark cards' quotations, after the paper or a remark changed.
+    /// The remark cards' quotations and labels and the chat's labels, after
+    /// the paper or a remark changed: once the paper's renders pause (each
+    /// refresh reads every block's labels; after each of the 446 blocks of
+    /// a paper loading it took 13 s).
     fn refresh_quotes(&self) {
+        if let Some(pending) = self.quotes_pending.take() {
+            pending.remove();
+        }
+        let id = self.id;
+        let source = glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            let window = WINDOWS.with(|w| w.borrow().iter().find(|w| w.id == id).cloned());
+            if let Some(window) = window {
+                window.quotes_pending.take();
+                window.refresh_quotes_now();
+            }
+        });
+        *self.quotes_pending.borrow_mut() = Some(source);
+    }
+
+    fn refresh_quotes_now(&self) {
         self.remarks.refresh_quotes(
             |id| self.editor.remark_quote_key(id),
             |id| self.editor.remark_quote(id),
