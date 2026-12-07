@@ -70,6 +70,11 @@ git (the commit messages say what changed and why).
   by number): the rendered copy gives each a hidden `<sem-number-ID>` label
   (`jobs::with_number_labels`), so the same label report covers them. Never
   saved or exported; the block's real label is made only when it is referenced.
+- The number a reference by number is typed with is the number a reference
+  shows (`LabelTarget::shown`, "4.3"), not the counter's value ("3"): ctheorems
+  numbers within sections from its own state, each version its own way. The label
+  report adds, after the block, a page per label holding `ref(label)`, and its text
+  is read (only the first page is drawn).
 - ctheorems 2.0.0 restate: `thm-restate` shows entries of the `thm-stored`
   state, which every theorem adds to; it filters by keys (supplement, name),
   not labels. The block gets a hidden copy of each earlier block whose args say

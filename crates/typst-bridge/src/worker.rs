@@ -166,7 +166,8 @@ struct Cached {
 /// 4: label targets carry the heading counter and theorem states there.
 /// 5: what another file (a package) draws is no node's.
 /// 6: the text Typst makes (numbers, "Lemma 3.") is kept, for the label pop-up.
-const LAYOUT_VERSION: u32 = 6;
+/// 7: label targets carry their number as shown ("4.3"), not only the counter.
+const LAYOUT_VERSION: u32 = 7;
 
 fn cache_key(job: &CompileJob) -> u64 {
     let mut h = DefaultHasher::new();

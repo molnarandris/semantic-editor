@@ -163,8 +163,7 @@ impl SemEditor {
             .iter()
             .filter(|o| !o.target.value.is_empty())
             .map(|o| {
-                let n: Vec<String> = o.target.value.iter().map(i64::to_string).collect();
-                (o.label.clone(), o.kind.clone(), n.join("."))
+                (o.label.clone(), o.kind.clone(), o.target.number())
             })
             .collect();
         self.editor.borrow_mut().set_outside_numbers(numbers);

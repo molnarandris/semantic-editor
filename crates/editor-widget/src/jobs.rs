@@ -1397,6 +1397,7 @@ mod tests {
             counter: "counter(figure.where(kind: image))".into(),
             value: vec![1],
             before: vec![],
+            shown: "1".into(),
         };
         let problems = label_problems("", &d.blocks, &[&reported]);
         assert!(problems.iter().all(|(_, p)| !p.contains("@fig:raw")));

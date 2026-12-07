@@ -140,6 +140,23 @@ pub struct LabelTarget {
     pub counter: String,
     pub value: Vec<i64>,
     pub before: CounterState,
+    /// Its number as the document shows it ("4.3" for a theorem numbered
+    /// within sections, whose counter is at 3), without the brackets or
+    /// dots around it: what a reference by number is typed with.
+    #[serde(default)]
+    pub shown: String,
+}
+
+impl LabelTarget {
+    /// Its number as shown ("4.3"); the counter's value ("3") from a
+    /// layout cached before numbers were reported as shown.
+    pub fn number(&self) -> String {
+        if !self.shown.is_empty() {
+            return self.shown.clone();
+        }
+        let n: Vec<String> = self.value.iter().map(i64::to_string).collect();
+        n.join(".")
+    }
 }
 
 /// The heading counter and theorem states, as Typst expressions.
@@ -157,7 +174,10 @@ const LABELS_LABEL: &str = "sem-labels";
 /// Typst code reporting what `labels` (defined in the block) point to: for
 /// each, the counter a reference shows and its value, or `none` if it
 /// cannot be referenced (no numbering, defined twice, or not a heading,
-/// equation or figure).
+/// equation or figure). After the block, a page per label with a reference
+/// to it (none if it cannot be referenced): the number it shows, however a
+/// package makes it (ctheorems: from its state). Only the first page is
+/// drawn.
 pub fn label_report(labels: &[String]) -> String {
     if labels.is_empty() {
         return String::new();
@@ -167,7 +187,7 @@ pub fn label_report(labels: &[String]) -> String {
         .map(|l| format!("label({})", quoted(l)))
         .collect();
     format!(
-        "\n#context [#metadata(({},).map(l => {{
+        "\n#context [#metadata(({items},).map(l => {{
   let found = query(l)
   if found.len() != 1 {{ return none }}
   let el = found.first()
@@ -178,11 +198,15 @@ pub fn label_report(labels: &[String]) -> String {
     \"counter(figure.where(kind: \" + repr(el.kind) + \"))\"
   }} else {{ return none }}
   if el.numbering == none {{ return none }}
-  let before = ({},).map(e => (e, repr(eval(e).at(el.location()))))
+  let before = ({context},).map(e => (e, repr(eval(e).at(el.location()))))
   (str(l), expr, eval(expr).at(el.location()), before)
-}})) <{LABELS_LABEL}>]",
-        items.join(", "),
-        theorem_context()
+}})) <{LABELS_LABEL}>]
+#for l in ({items},) {{
+  pagebreak()
+  context if query(l).len() == 1 and query(l).first().func() in (heading, math.equation, figure) and query(l).first().numbering != none {{ ref(l) }}
+}}",
+        items = items.join(", "),
+        context = theorem_context()
             .iter()
             .map(|e| quoted(e))
             .collect::<Vec<_>>()
@@ -204,7 +228,8 @@ pub fn label_targets(doc: &PagedDocument) -> Vec<LabelTarget> {
     };
     items
         .iter()
-        .filter_map(|item| {
+        .enumerate()
+        .filter_map(|(i, item)| {
             let Value::Array(item) = item else {
                 return None;
             };
@@ -229,9 +254,37 @@ pub fn label_targets(doc: &PagedDocument) -> Vec<LabelTarget> {
                 counter: counter.to_string(),
                 value,
                 before: counter_state(before)?,
+                // The reference to it, on the page after the block's for
+                // each label (see `label_report`).
+                shown: doc
+                    .pages()
+                    .get(i + 1)
+                    .map(|p| bare_number(&frame_text(&p.frame)))
+                    .unwrap_or_default(),
             })
         })
         .collect()
+}
+
+/// The text of a frame, in order.
+fn frame_text(frame: &typst::layout::Frame) -> String {
+    let mut out = String::new();
+    for (_, item) in frame.items() {
+        match item {
+            typst::layout::FrameItem::Group(g) => out.push_str(&frame_text(&g.frame)),
+            typst::layout::FrameItem::Text(t) => out.push_str(&t.text),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A number as shown, without what surrounds it: `(4.3)` → `4.3`,
+/// `Lemma A.1.` → `A.1` (its last word).
+fn bare_number(shown: &str) -> String {
+    let outer = |c: char| !c.is_alphanumeric();
+    let last = shown.trim_matches(outer).rsplit(char::is_whitespace).next();
+    last.unwrap_or("").trim_matches(outer).to_string()
 }
 
 /// Typst code, after a block, making `target` resolvable there: an
@@ -530,6 +583,46 @@ mod tests {
             &mut text,
         );
         assert!(text.ends_with("See Lemma\u{a0}1.2."), "{text:?}");
+    }
+
+    /// A target's number as shown, which references by number are typed
+    /// with (`@Prop. 2.2`): within sections for ctheorems and an equation
+    /// numbered by a function, as the counter for plain numberings.
+    #[test]
+    fn targets_report_their_number_as_shown() {
+        let ctheorems = [
+            "#import \"@preview/ctheorems:1.1.3\": *\n#show: thmrules\n\
+             #set heading(numbering: \"1.1\")\n\
+             #let prop = thmbox(\"prop\", \"Proposition\", base_level: 1)\n",
+            "#import \"@preview/ctheorems:2.0.0\": *\n#show: thm-rules\n\
+             #set heading(numbering: \"1.1\")\n\
+             #let prop = thm.with(supplement: \"Proposition\")\n",
+        ];
+        let by_section = "#set heading(numbering: \"1.\")\n\
+             #set math.equation(numbering: n => numbering(\"(1.1)\", counter(heading).get().first(), n))\n";
+        let cases = [
+            (ctheorems[0], "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>", "2.2"),
+            (ctheorems[1], "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>", "2.2"),
+            (by_section, "= One\n\n= Two\n\n$ x $\n\n$ y $ <p>", "2.2"),
+            (HEADER, "#lemma[A.]\n\n#lemma[B.] <p>", "2"),
+            (HEADER, "= One\n\n== Two <p>", "1.1"),
+            (HEADER, "$ x $ <p>", "1"),
+        ];
+        let mut world = BridgeWorld::new();
+        let mut got = vec![];
+        for (header, snippet, shown) in cases {
+            let around = Around {
+                header: header.into(),
+                suffix: label_report(&["p".into()]),
+                ..Around::default()
+            };
+            let targets = label_targets(&compile_block(&mut world, &around, snippet));
+            assert_eq!(targets.len(), 1, "{header}{snippet}");
+            got.push((targets[0].shown.clone(), shown));
+        }
+        assert!(got.iter().all(|(a, b)| a == b), "{got:?}");
+        assert_eq!(bare_number("(4.3)"), "4.3");
+        assert_eq!(bare_number("Lemma\u{a0}A.1."), "A.1");
     }
 
     /// Labelled blocks report their targets; a block referencing them with

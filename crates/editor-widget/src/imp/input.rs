@@ -514,8 +514,7 @@ impl SemEditor {
             .iter()
             .flat_map(|v| &v.targets)
             .map(|t| {
-                let n: Vec<String> = t.value.iter().map(i64::to_string).collect();
-                (t.label.as_str(), n.join("."))
+                (t.label.as_str(), t.number())
             })
             .collect();
         ed.doc()
@@ -538,8 +537,7 @@ impl SemEditor {
                     .filter(|o| o.label.contains(typed.as_str()))
                     .filter(|o| jobs::number_label_block(&o.label).is_none())
                     .map(|o| {
-                        let n: Vec<String> = o.target.value.iter().map(i64::to_string).collect();
-                        Completion::plain(o.label.clone(), format!("{} {}", o.kind, n.join(".")))
+                        Completion::plain(o.label.clone(), format!("{} {}", o.kind, o.target.number()))
                     }),
             )
             // Then the bibliography's keys: citations.
@@ -585,8 +583,7 @@ impl SemEditor {
             .filter_map(|t| {
                 let block = jobs::number_label_block(&t.label)
                     .or_else(|| by_label.get(t.label.as_str()).copied())?;
-                let n: Vec<String> = t.value.iter().map(i64::to_string).collect();
-                Some((block, n.join(".")))
+                Some((block, t.number()))
             })
             .collect()
     }
