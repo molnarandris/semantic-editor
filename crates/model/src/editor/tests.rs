@@ -1162,7 +1162,7 @@ fn show(row: &crate::tree::MathRow) -> String {
         .map(|n| match &n.kind {
             MathKind::Sym(s) | MathKind::Ident(s) | MathKind::Num(s) => s.clone(),
             MathKind::Slot => "□".into(),
-            MathKind::Code(s) => format!("#{s}"),
+            MathKind::Code(s) | MathKind::Name(s) => format!("#{s}"),
             MathKind::Diagram(_) => "#diagram".into(),
             MathKind::Primes(n) => "'".repeat(*n),
             MathKind::Text(t) => format!("\"{t}\""),
@@ -1392,6 +1392,30 @@ fn multi_line_code_is_stepped_over() {
     assert_eq!(e.caret(), &cursor(id, vec![], 2));
     assert_eq!(e.open_code(), None);
     assert_eq!(e.source_target(), Some(dia_id), "the atom before the caret");
+}
+
+/// A name the header defines (`#let Irr = math.op("Irr")`), typed in a
+/// formula, is a name, written as code (`#Irr`: Typst finds it in the
+/// header), but never unfolds to its source: the caret steps over it like a
+/// symbol.
+#[test]
+fn bare_names_are_stepped_over() {
+    let mut e = Editor::default();
+    e.insert_text("$$a in Irr b");
+    let id = e.doc().blocks[0].id;
+    assert_eq!(display_of(&e, 0), "a ∈ #Irr b");
+    let irr = match &e.doc().blocks[0].kind {
+        Block::DisplayMath(row) => row.nodes[2].id,
+        _ => unreachable!(),
+    };
+    e.set_caret(cursor(id, vec![], 2));
+    e.move_right();
+    assert_eq!(e.caret(), &cursor(id, vec![], 3));
+    assert_eq!(e.open_code(), None);
+    assert_eq!(e.source_target(), Some(irr), "a double click opens it");
+    assert!(e.backspace());
+    assert!(e.backspace());
+    assert_eq!(display_of(&e, 0), "a ∈ b", "selected, then deleted");
 }
 
 /// Code in a formula is edited in place: ←/→ walk through its source

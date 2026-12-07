@@ -17,8 +17,9 @@ use zip::write::SimpleFileOptions;
 use crate::history::{GIT_DIR, History};
 
 /// Version of `document.json` written by this build (restarted at 1 with
-/// the zipped format, 2026-11-12).
-pub const FORMAT_VERSION: u32 = 1;
+/// the zipped format, 2026-11-12). 2: bare names in formulas (`Irr`, the
+/// header's) are names, not code atoms (converted on reading).
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The entries of a project zip that are not project files.
 const DOCUMENT: &str = "document.json";
@@ -172,6 +173,9 @@ pub fn from_json(text: &str) -> Result<Document, String> {
     let mut doc = Document::empty();
     doc.header = file.header;
     doc.blocks = file.blocks;
+    if file.version < 2 {
+        doc.code_names();
+    }
     doc.restore_ids();
     doc.check_invariants()?;
     Ok(doc)
@@ -407,6 +411,28 @@ mod tests {
         assert!(saved.contains(&format!("\"version\": {FORMAT_VERSION}")));
         assert!(saved.contains("\"header\": \"#set heading"));
         assert!(saved.contains(&format!("\"typst\": \"{}\"", typst_bridge::TYPST_VERSION)));
+    }
+
+    /// A file of version 1 kept the header's names as code atoms: read,
+    /// they are names (which never unfold); other code stays code. The
+    /// Typst is the same.
+    #[test]
+    fn version_1_code_names_become_names() {
+        let mut d = Document::empty();
+        let (irr, sym, a) = (d.code("Irr"), d.code("sym.dagger"), d.ident("a"));
+        d.blocks = vec![d.display(vec![irr, sym, a])];
+        let saved =
+            to_json(&d).replace(&format!("\"version\": {FORMAT_VERSION}"), "\"version\": 1");
+        let loaded = from_json(&saved).unwrap();
+        let model::Block::DisplayMath(row) = &loaded.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(row.nodes[0].kind, model::MathKind::Name("Irr".into()));
+        assert_eq!(
+            row.nodes[1].kind,
+            model::MathKind::Code("sym.dagger".into())
+        );
+        assert_eq!(serialize_document(&loaded), serialize_document(&d));
     }
 
     #[test]

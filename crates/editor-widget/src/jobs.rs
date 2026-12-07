@@ -485,7 +485,7 @@ pub fn error_box(message: &str) -> String {
 pub fn failing_source(doc: &model::Document, id: NodeId) -> Option<String> {
     if let Some((row, i)) = doc.find_node(id) {
         return match &row.nodes[i].kind {
-            model::MathKind::Code(s) => Some(s.clone()),
+            model::MathKind::Code(s) | model::MathKind::Name(s) => Some(s.clone()),
             _ => None,
         };
     }

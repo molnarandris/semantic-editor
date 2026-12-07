@@ -1478,11 +1478,11 @@ impl Editor {
                 let op = row_delete(p.row, p.offset - 1, 1);
                 return self.commit(vec![op], p.at(p.offset - 1), typing);
             }
-            // A longer name that is no symbol or operator is Typst code, as
-            // in Typst (text is only typed with `"`): the header's own
-            // (`bigbx`) works, a typo fails and shows on red.
+            // A longer name that is no symbol or operator is the document's
+            // own, as in Typst (text is only typed with `"`): the header's
+            // (`Irr`, `bigbx`) works, a typo fails and shows on red.
             None if bare.chars().count() > 1 && !crate::OPERATORS.iter().any(|o| o.0 == bare) => {
-                MathKind::Code(bare.into())
+                MathKind::code_atom(bare)
             }
             None if command => MathKind::Ident(bare.into()),
             None => return false,

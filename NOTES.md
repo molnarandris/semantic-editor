@@ -210,6 +210,13 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Widget-drawn decorations** (reference tint, `&` marks, outlines,
   options tabs) instead of Typst output: no recompile on caret moves, and the typeset
   spacing never changes.
+- **Names in formulas** (`MathKind::Name`, format version 2): a longer name Typst does
+  not know (`Irr`, `Id`, defined in the header as `math.op`) is written `#Irr`, so
+  Typst takes the header's definition (a plain identifier is written as quoted text).
+  Unlike a code atom it never unfolds to its source: the caret steps over it, a
+  double click opens the source dialog, a missing definition fails on red. A separate
+  kind, not decided by the text: a code atom edited down to a bare name (`sym` on the
+  way from `sym.dagger`) must stay open while the caret is in it.
 - **Labels in a pop-up on the number** (user's choice, 2026-12-07; the pills beside
   the page went): the render keeps the text Typst makes (`BlockLayout::generated`:
   glyphs whose span is an element's, not source text, or another file's or the

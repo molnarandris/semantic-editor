@@ -422,6 +422,12 @@ pub enum MathKind {
     /// An atom for the caret; its source is edited in the source dialog,
     /// like a diagram block's.
     Code(String),
+    /// A name the document defines (`#let Irr = math.op("Irr")` in the
+    /// header) or Typst does not know, written `#Irr` as code: Typst finds
+    /// it, a missing one fails. The caret steps over it like a symbol: shown
+    /// as its source it would take more room than drawn. Not edited in
+    /// place (that is `Code`); a double click opens its source.
+    Name(String),
     /// A call of a math function with content arguments, `sqrt(x)`,
     /// `cal(A)`, `root(3, x)`, `ket(psi)` (a header function): Typst draws
     /// it, the caret moves through the arguments. `opts` are its named
@@ -509,6 +515,19 @@ pub const MATH_SPACES: &[(&str, &str)] = &[
 ];
 
 impl MathKind {
+    /// The atom for code `src` typed or read in a formula: a bare name
+    /// (`Irr`) is a [`MathKind::Name`], anything else [`MathKind::Code`].
+    pub fn code_atom(src: &str) -> MathKind {
+        let bare = src.starts_with(char::is_alphabetic)
+            && src
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        match bare {
+            true => MathKind::Name(src.into()),
+            false => MathKind::Code(src.into()),
+        }
+    }
+
     /// A space of Typst's (`thin`, `quad`): its hint for the bottom bar.
     pub fn math_space(&self) -> Option<&'static str> {
         let MathKind::Code(src) = self else {
@@ -866,7 +885,7 @@ impl MathNode {
     /// dialog.
     pub fn source(&self) -> Option<&str> {
         match &self.kind {
-            MathKind::Code(s) | MathKind::Diagram(s) => Some(s),
+            MathKind::Code(s) | MathKind::Name(s) | MathKind::Diagram(s) => Some(s),
             _ => None,
         }
     }
@@ -888,6 +907,7 @@ impl MathNode {
             MathKind::Scripts { .. } => "scripts",
             MathKind::Slot => "slot",
             MathKind::Code(_) => "code",
+            MathKind::Name(_) => "name",
             MathKind::Diagram(_) => "diagram",
             MathKind::Call { .. } => "function",
             MathKind::Primes(_) => "primes",
@@ -1347,6 +1367,32 @@ impl Document {
         all
     }
 
+    /// Code atoms that are bare names become [`MathKind::Name`]s (documents
+    /// saved before there were names).
+    pub fn code_names(&mut self) {
+        fn row(r: &mut MathRow) {
+            for node in &mut r.nodes {
+                if let MathKind::Code(src) = &node.kind {
+                    node.kind = MathKind::code_atom(src);
+                }
+                for child in node.children_mut() {
+                    row(child);
+                }
+            }
+        }
+        fn blocks(list: &mut [BlockNode]) {
+            for block in list {
+                for r in block.rows_mut() {
+                    row(r);
+                }
+                if let Some(body) = block.kind.body_mut() {
+                    blocks(body);
+                }
+            }
+        }
+        blocks(&mut self.blocks);
+    }
+
     pub fn leaves_mut(&mut self) -> Vec<&mut BlockNode> {
         let mut out = vec![];
         leaves_mut(&mut self.blocks, &mut out);
@@ -1380,7 +1426,10 @@ impl Document {
         fn count(row: &MathRow, uses: &mut std::collections::HashMap<String, usize>) {
             for node in &row.nodes {
                 let key = match &node.kind {
-                    MathKind::Sym(s) | MathKind::Ident(s) | MathKind::Code(s) => Some(s),
+                    MathKind::Sym(s)
+                    | MathKind::Ident(s)
+                    | MathKind::Code(s)
+                    | MathKind::Name(s) => Some(s),
                     MathKind::Call { name, .. } => Some(name),
                     _ => None,
                 };

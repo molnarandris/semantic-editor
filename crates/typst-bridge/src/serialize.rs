@@ -886,7 +886,7 @@ impl Writer {
         // In the editor code is a box, and a space next to a box shows
         // (measured: `#sym.brace.l h` got a gap). Its `;` ends it, so
         // nothing after can continue it; before it only `\` would clash.
-        let code = |n: &MathNode| matches!(n.kind, MathKind::Code(_));
+        let code = |n: &MathNode| matches!(n.kind, MathKind::Code(_) | MathKind::Name(_));
         if self.style == Style::Edit && (code(a) || code(b)) {
             return a.kind == MathKind::Linebreak;
         }
@@ -955,7 +955,7 @@ impl Writer {
             MathKind::Slot => w.out.push_str(SLOT),
             // Open (the caret in it) or failed to compile: its source in a
             // box, each char in place (on red if failed).
-            MathKind::Code(src)
+            MathKind::Code(src) | MathKind::Name(src)
                 if w.style == Style::Edit
                     && (w.open.contains(&node.id) || w.failed.contains(&node.id)) =>
             {
@@ -973,12 +973,12 @@ impl Writer {
                 }
                 w.out.push_str("];");
             }
-            MathKind::Code(src) if w.style == Style::Edit => {
+            MathKind::Code(src) | MathKind::Name(src) if w.style == Style::Edit => {
                 w.out.push_str("#sem-code($#");
                 w.out.push_str(&math_code(src));
                 w.out.push_str("$);");
             }
-            MathKind::Code(src) => {
+            MathKind::Code(src) | MathKind::Name(src) => {
                 w.out.push('#');
                 w.out.push_str(&math_code(src));
             }
@@ -1153,7 +1153,10 @@ impl Writer {
 /// it is empty, its last node is code, or a script or denominator that may end so.
 fn ends_in_code(row: &MathRow) -> bool {
     match row.nodes.last().map(|n| &n.kind) {
-        None | Some(MathKind::Code(_) | MathKind::Slot | MathKind::Diagram(_)) => true,
+        None
+        | Some(MathKind::Code(_) | MathKind::Name(_) | MathKind::Slot | MathKind::Diagram(_)) => {
+            true
+        }
         Some(MathKind::Scripts { sup, sub, .. }) => {
             sub.as_ref().or(sup.as_ref()).is_some_and(ends_in_code)
         }

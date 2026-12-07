@@ -880,7 +880,7 @@ impl Importer<'_> {
         let text = code.full_text();
         let atom = match drawing(&text, "box(baseline: 30%, cetz.canvas(length: 1em, {") {
             Some(src) => MathKind::Diagram(src),
-            None => MathKind::Code(text.to_string()),
+            None => MathKind::code_atom(&text),
         };
         self.doc.node(atom)
     }
@@ -900,7 +900,7 @@ impl Importer<'_> {
         } else if math_only(name.split('.').next().unwrap_or(name)) {
             self.doc.code(&format!("math.{name}"))
         } else {
-            self.doc.code(name)
+            self.doc.node(MathKind::code_atom(name))
         }
     }
 

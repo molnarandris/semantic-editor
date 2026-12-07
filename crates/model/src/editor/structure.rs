@@ -651,7 +651,7 @@ impl Editor {
         {
             let kind = match diagram {
                 true => MathKind::Diagram(source.into()),
-                false => MathKind::Code(source.into()),
+                false => MathKind::code_atom(source),
             };
             let node = MathNode {
                 id: block,
