@@ -303,6 +303,9 @@ impl SemEditor {
         self.run(cmd);
         self.editor.borrow_mut().set_anchor(anchor);
         self.obj().queue_draw();
+        // `run` saw no selection (the anchor was set back only now): the
+        // pop-up shows for a keyboard selection as for a mouse one.
+        self.update_selection_popup(false);
     }
 
     fn run(&self, cmd: Command) {
