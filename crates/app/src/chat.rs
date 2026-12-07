@@ -610,16 +610,60 @@ fn push_message(out: &mut String, m: &Message) {
 /// `CLAUDE_CONFIG_DIR=~/.config/semantic-editor/claude claude`, then `/login`.
 pub const CONFIG_DIR: &str = ".config/semantic-editor/claude";
 
+/// Which Claude account the chat uses: the one signed in in the app's
+/// config folder ([`CONFIG_DIR`]) or the user's Claude Code one (`~/.claude`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Account {
+    App,
+    ClaudeCode,
+}
+
+impl Account {
+    /// The name in the menu's action target and the saved file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Account::App => "app",
+            Account::ClaudeCode => "claude-code",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name.trim() {
+            "claude-code" => Account::ClaudeCode,
+            _ => Account::App,
+        }
+    }
+
+    fn file() -> std::path::PathBuf {
+        gtk::glib::user_config_dir()
+            .join("semantic-editor")
+            .join("claude-account")
+    }
+
+    /// The account chosen last (the app's own before any choice).
+    pub fn saved() -> Self {
+        std::fs::read_to_string(Self::file()).map_or(Account::App, |s| Self::from_name(&s))
+    }
+
+    pub fn save(self) {
+        let file = Self::file();
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(file, self.name());
+    }
+}
+
 /// The command line. In the Flatpak, `claude` runs on the host through
 /// `flatpak-spawn` (a login shell finds it in `~/.local/bin`), in `/tmp`
-/// so no project's `CLAUDE.md` is read. It has its own config folder
-/// ([`CONFIG_DIR`]), so it can be signed in to another account than the
-/// user's Claude Code.
+/// so no project's `CLAUDE.md` is read. With [`Account::App`] it has its
+/// own config folder ([`CONFIG_DIR`]), so it can be signed in to another
+/// account than the user's Claude Code.
 ///
 /// Its tools: the web, and the paper of window `window` through the app's
 /// MCP helper (`semantic-editor-mcp --window N`, run in the Flatpak by
 /// `flatpak run`), allowed up front since `-p` cannot ask.
-pub fn command(in_flatpak: bool, window: u64) -> Vec<String> {
+pub fn command(in_flatpak: bool, window: u64, account: Account) -> Vec<String> {
     let helper = match in_flatpak {
         true => serde_json::json!({
             "command": "flatpak",
@@ -668,7 +712,10 @@ pub fn command(in_flatpak: bool, window: u64) -> Vec<String> {
     if in_flatpak {
         argv.extend(["flatpak-spawn", "--host", "--directory=/tmp"].map(String::from));
     }
-    let script = format!("CLAUDE_CONFIG_DIR=\"$HOME/{CONFIG_DIR}\" exec \"$0\" \"$@\"");
+    let script = match account {
+        Account::App => format!("CLAUDE_CONFIG_DIR=\"$HOME/{CONFIG_DIR}\" exec \"$0\" \"$@\""),
+        Account::ClaudeCode => "unset CLAUDE_CONFIG_DIR; exec \"$0\" \"$@\"".into(),
+    };
     argv.extend(["bash".into(), "-lc".into(), script]);
     argv.extend(claude.map(String::from));
     argv
@@ -1077,7 +1124,7 @@ mod tests {
 
     #[test]
     fn command_runs_on_the_host_in_the_flatpak() {
-        let host = command(true, 3);
+        let host = command(true, 3, Account::App);
         assert_eq!(host[..3], ["flatpak-spawn", "--host", "--directory=/tmp"]);
         // The paper through the app's helper, for this window.
         let mcp = host.iter().position(|a| a == "--mcp-config").unwrap();
@@ -1092,11 +1139,13 @@ mod tests {
             .collect();
         assert_eq!(args[..2], ["run", "--command=semantic-editor-mcp"]);
         assert_eq!(args[3..], ["--window", "3"]);
-        let local = command(false, 3);
+        let local = command(false, 3, Account::App);
         assert_eq!(local[..2], ["bash", "-lc"]);
         assert!(
             local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec")
         );
+        let other = command(false, 3, Account::ClaudeCode);
+        assert!(other[2].starts_with("unset CLAUDE_CONFIG_DIR; exec"));
         assert_eq!(local[3], "claude");
         let tools = local.iter().position(|a| a == "--tools").unwrap();
         assert_eq!(local[tools + 1], "WebSearch,WebFetch,Read");

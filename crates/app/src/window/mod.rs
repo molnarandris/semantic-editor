@@ -658,6 +658,21 @@ impl Window {
             }
         });
         self.window.add_action(&show_code);
+
+        // The chat's Claude account, saved for every window.
+        let account = gio::SimpleAction::new_stateful(
+            "claude-account",
+            Some(glib::VariantTy::STRING),
+            &crate::chat::Account::saved().name().to_variant(),
+        );
+        account.connect_activate(|action, target| {
+            let Some(name) = target.and_then(|t| t.get::<String>()) else {
+                return;
+            };
+            crate::chat::Account::from_name(&name).save();
+            action.set_state(&name.to_variant());
+        });
+        self.window.add_action(&account);
     }
 
     /// Replace each block by its new Typst in one undo step (a replacement
@@ -1038,6 +1053,16 @@ fn main_menu() -> gio::Menu {
         Some("win.insert-bibliography"),
     );
     menu.append_section(None, &insert);
+    let account = gio::Menu::new();
+    account.append(
+        Some("Chat With _Semantic Editor's Account"),
+        Some("win.claude-account::app"),
+    );
+    account.append(
+        Some("Chat With _Claude Code's Account"),
+        Some("win.claude-account::claude-code"),
+    );
+    menu.append_section(None, &account);
     let other = gio::Menu::new();
     other.append(Some("Open S_ample Document"), Some("win.open-sample"));
     menu.append_section(None, &other);

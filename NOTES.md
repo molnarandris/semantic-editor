@@ -217,8 +217,9 @@ Learned the hard way (blurry text that Typesetter did not have):
   stream JSON, stateless: the conversation (saved in the `.sem` as `chat.json`, outside
   the versions; a change of it is unsaved) on stdin each time, the paper read with the
   MCP tools of its own window (`--mcp-config`, helper with `--window N`); `--bare` cannot
-  use the subscription). Own `CLAUDE_CONFIG_DIR` (`~/.config/semantic-editor/claude`)
-  so it can use another account. Tools: only WebSearch and WebFetch, allowed up front
+  use the subscription). Two accounts, chosen in the main menu (saved in the app's
+  config as `claude-account`): its own `CLAUDE_CONFIG_DIR`
+  (`~/.config/semantic-editor/claude`) or Claude Code's default (`~/.claude`). Tools: only WebSearch and WebFetch, allowed up front
   since `-p` cannot ask. Timings go to `chat-timings.jsonl` in the app's cache; Claude
   Code's own start is 1–2 s (2026-12-01).
 - **Claude reads Readable Typst with `/* block N */` comments**, not `document.json`

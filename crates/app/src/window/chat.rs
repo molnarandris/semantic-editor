@@ -1806,7 +1806,7 @@ fn append_log(line: &str) {
 async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let in_flatpak = std::path::Path::new("/.flatpak-info").exists();
     let window = pane.upgrade().map_or(0, |p| p.window.get());
-    let argv = chat::command(in_flatpak, window);
+    let argv = chat::command(in_flatpak, window, chat::Account::saved());
     let argv: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
     let flags = gio::SubprocessFlags::STDIN_PIPE
         | gio::SubprocessFlags::STDOUT_PIPE

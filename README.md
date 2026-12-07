@@ -60,7 +60,9 @@ and their own file formats. This editor tries to give you both:
   can propose remarks, changes to blocks, new blocks, the header or `refs.bib`, and one edit
   repeated across the whole paper. Nothing changes until you press *Apply*, and every
   change can be undone. A PDF can be attached to a question (the paper marked up by
-  hand on a tablet): Claude reads the marks and proposes each correction.
+  hand on a tablet): Claude reads the marks and proposes each correction. The main
+  menu switches between two Claude accounts: Claude Code's own and the app's
+  (sign in once with `CLAUDE_CONFIG_DIR=~/.config/semantic-editor/claude claude`).
 - **MCP:** Claude Code reads the paper open in the editor and proposes remarks and
   changes through tools, each compiled before it shows as a card: the app's chat does,
   and so can Claude Code in a terminal (its cards show in the window's chat, "From
