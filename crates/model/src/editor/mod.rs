@@ -1193,8 +1193,9 @@ impl Editor {
                         Fragment::Inlines(vec![d.text(&chars(text, start, end))])
                     }
                     Target::Raw { block, .. } => Fragment::Blocks(vec![block.clone()]),
-                    Target::Opts { text, .. }
-                    | Target::Chars { text, .. } => Fragment::Plain(chars(text, start, end)),
+                    Target::Opts { text, .. } | Target::Chars { text, .. } => {
+                        Fragment::Plain(chars(text, start, end))
+                    }
                     _ => return None,
                 }
             }

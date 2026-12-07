@@ -199,10 +199,7 @@ impl ChatPane {
             .build();
         // The Claude account the chat uses (see `chat::Account`).
         let accounts = gio::Menu::new();
-        accounts.append(
-            Some("Semantic Editor's Account"),
-            Some("chat.account::app"),
-        );
+        accounts.append(Some("Semantic Editor's Account"), Some("chat.account::app"));
         accounts.append(
             Some("Claude Code's Account"),
             Some("chat.account::claude-code"),

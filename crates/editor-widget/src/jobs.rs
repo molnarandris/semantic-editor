@@ -1446,7 +1446,10 @@ mod tests {
         }
         assert_eq!(submit(&d.blocks, "", &mut views), [0, 1, 2]);
         views[0].end = Some(state(1));
-        assert!(submit(&d.blocks, "", &mut views).is_empty(), "guessed right");
+        assert!(
+            submit(&d.blocks, "", &mut views).is_empty(),
+            "guessed right"
+        );
 
         for view in &mut views {
             view.snippet.clear();

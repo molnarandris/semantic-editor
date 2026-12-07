@@ -987,10 +987,7 @@ const CLICK_DEPTH_PT: f64 = 0.01;
 /// The stops of `line` that line moves and clicks reach: not those of an
 /// options tab (clicks on those are found first).
 fn reachable<'a>(stops: &'a [Stop], line: &[usize]) -> Vec<&'a Stop> {
-    line.iter()
-        .map(|&i| &stops[i])
-        .filter(|s| !s.tab)
-        .collect()
+    line.iter().map(|&i| &stops[i]).filter(|s| !s.tab).collect()
 }
 
 /// The stop of `line` closest to `x` (preferring shallower positions).
@@ -1087,10 +1084,7 @@ mod tests {
         let block = e.doc().blocks[0].clone();
         let l = layout_of(&block, 300.0);
         let s = super::stops(&block, Some(&l));
-        let got: Vec<_> = s
-            .iter()
-            .map(|s| s.cursor.clone())
-            .collect();
+        let got: Vec<_> = s.iter().map(|s| s.cursor.clone()).collect();
         assert_eq!(got, e.doc().positions(&block));
         let caption = block.kind.body().unwrap()[1].id;
         let body_line = s
@@ -1108,10 +1102,7 @@ mod tests {
         let block = e.doc().blocks[0].clone();
         let l = layout_of(&block, 300.0);
         let s = super::stops(&block, Some(&l));
-        let got: Vec<_> = s
-            .iter()
-            .map(|s| s.cursor.clone())
-            .collect();
+        let got: Vec<_> = s.iter().map(|s| s.cursor.clone()).collect();
         assert_eq!(got, e.doc().positions(&block));
     }
 
@@ -1207,10 +1198,7 @@ mod tests {
         let doc = compile(&mut world, &src).unwrap();
         let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
         let s = super::stops(&block, Some(&l));
-        let got: Vec<_> = s
-            .iter()
-            .map(|s| s.cursor.clone())
-            .collect();
+        let got: Vec<_> = s.iter().map(|s| s.cursor.clone()).collect();
         assert_eq!(got, d.positions(&block));
         let code: Vec<f64> = s
             .iter()
@@ -1242,10 +1230,7 @@ mod tests {
         let block = d.display(vec![x, text]);
         let l = layout_of(&block, 300.0);
         let s = super::stops(&block, Some(&l));
-        let got: Vec<_> = s
-            .iter()
-            .map(|s| s.cursor.clone())
-            .collect();
+        let got: Vec<_> = s.iter().map(|s| s.cursor.clone()).collect();
         assert_eq!(got, d.positions(&block));
         let chars: Vec<f64> = s
             .iter()
@@ -1676,9 +1661,7 @@ mod tests {
         let (src, offset) = block_document(&around, &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap();
         let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
-        let s: Vec<Stop> = stops(&env, Some(&l))
-            .into_iter()
-            .collect();
+        let s: Vec<Stop> = stops(&env, Some(&l)).into_iter().collect();
         let lines = lines(&s);
         let mids: Vec<f64> = lines
             .iter()

@@ -829,13 +829,14 @@ impl Window {
             pending.remove();
         }
         let id = self.id;
-        let source = glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
-            let window = WINDOWS.with(|w| w.borrow().iter().find(|w| w.id == id).cloned());
-            if let Some(window) = window {
-                window.quotes_pending.take();
-                window.refresh_quotes_now();
-            }
-        });
+        let source =
+            glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                let window = WINDOWS.with(|w| w.borrow().iter().find(|w| w.id == id).cloned());
+                if let Some(window) = window {
+                    window.quotes_pending.take();
+                    window.refresh_quotes_now();
+                }
+            });
         *self.quotes_pending.borrow_mut() = Some(source);
     }
 

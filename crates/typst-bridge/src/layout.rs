@@ -443,7 +443,12 @@ mod tests {
         let display = d.display(vec![x]);
         let numbered = "#set math.equation(numbering: \"(1)\")\n";
         let l = render(&display, &around(numbered));
-        assert_eq!(l.generated.len(), 1, "\"(1)\" is one run: {:?}", l.generated);
+        assert_eq!(
+            l.generated.len(),
+            1,
+            "\"(1)\" is one run: {:?}",
+            l.generated
+        );
         let (node, rect) = l.generated[0];
         assert_eq!(node, Some(display.id));
         assert!(rect.x > 250.0, "at the right: {rect:?}");

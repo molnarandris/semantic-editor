@@ -929,7 +929,11 @@ impl SemEditor {
             return ((width - self.page_width_pt.get() * zoom) / 2.0).floor();
         }
         // Wider than the window: scrolled sideways.
-        let scroll = self.hadjustment.borrow().as_ref().map_or(0.0, |h| h.value());
+        let scroll = self
+            .hadjustment
+            .borrow()
+            .as_ref()
+            .map_or(0.0, |h| h.value());
         (PAPER_PAD_PT * zoom - scroll).floor()
     }
 
@@ -1180,7 +1184,8 @@ impl SemEditor {
         };
         let in_view = |i: usize| {
             let bottom = tops.get(i + 1).copied().unwrap_or(f64::MAX);
-            tops.get(i).is_some_and(|&t| t - scroll < height && bottom - scroll > 0.0)
+            tops.get(i)
+                .is_some_and(|&t| t - scroll < height && bottom - scroll > 0.0)
         };
         let index = caret
             .filter(|&i| in_view(i))

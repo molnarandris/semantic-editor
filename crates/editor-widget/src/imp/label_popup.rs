@@ -99,7 +99,13 @@ impl SemEditor {
 
     fn show_label_popup(&self, block: NodeId, rect: gdk::Rectangle) {
         self.label_pending.set(None);
-        let Some(label) = self.editor.borrow().doc().block(block).map(|b| b.label.clone()) else {
+        let Some(label) = self
+            .editor
+            .borrow()
+            .doc()
+            .block(block)
+            .map(|b| b.label.clone())
+        else {
             return;
         };
         let (popup, entry) = self.label_popup();
@@ -169,7 +175,12 @@ impl SemEditor {
             return;
         };
         let text = entry.text();
-        let current = self.editor.borrow().doc().block(block).map(|b| b.label.clone());
+        let current = self
+            .editor
+            .borrow()
+            .doc()
+            .block(block)
+            .map(|b| b.label.clone());
         if current.as_deref() != Some(text.as_str()) {
             if !self.editor.borrow_mut().set_label(block, &text) {
                 entry.add_css_class("error");

@@ -513,9 +513,7 @@ impl SemEditor {
         let numbers: HashMap<&str, String> = views
             .iter()
             .flat_map(|v| &v.targets)
-            .map(|t| {
-                (t.label.as_str(), t.number())
-            })
+            .map(|t| (t.label.as_str(), t.number()))
             .collect();
         ed.doc()
             .labels()
@@ -537,7 +535,10 @@ impl SemEditor {
                     .filter(|o| o.label.contains(typed.as_str()))
                     .filter(|o| jobs::number_label_block(&o.label).is_none())
                     .map(|o| {
-                        Completion::plain(o.label.clone(), format!("{} {}", o.kind, o.target.number()))
+                        Completion::plain(
+                            o.label.clone(),
+                            format!("{} {}", o.kind, o.target.number()),
+                        )
                     }),
             )
             // Then the bibliography's keys: citations.

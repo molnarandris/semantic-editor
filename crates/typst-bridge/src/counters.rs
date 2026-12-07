@@ -601,8 +601,16 @@ mod tests {
         let by_section = "#set heading(numbering: \"1.\")\n\
              #set math.equation(numbering: n => numbering(\"(1.1)\", counter(heading).get().first(), n))\n";
         let cases = [
-            (ctheorems[0], "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>", "2.2"),
-            (ctheorems[1], "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>", "2.2"),
+            (
+                ctheorems[0],
+                "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>",
+                "2.2",
+            ),
+            (
+                ctheorems[1],
+                "= One\n\n= Two\n\n#prop[A.]\n\n#prop[B.] <p>",
+                "2.2",
+            ),
             (by_section, "= One\n\n= Two\n\n$ x $\n\n$ y $ <p>", "2.2"),
             (HEADER, "#lemma[A.]\n\n#lemma[B.] <p>", "2"),
             (HEADER, "= One\n\n== Two <p>", "1.1"),

@@ -162,9 +162,7 @@ impl SemEditor {
         let numbers = outside
             .iter()
             .filter(|o| !o.target.value.is_empty())
-            .map(|o| {
-                (o.label.clone(), o.kind.clone(), o.target.number())
-            })
+            .map(|o| (o.label.clone(), o.kind.clone(), o.target.number()))
             .collect();
         self.editor.borrow_mut().set_outside_numbers(numbers);
         *self.outside.borrow_mut() = outside;
