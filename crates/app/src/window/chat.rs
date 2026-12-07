@@ -197,10 +197,27 @@ impl ChatPane {
             .tooltip_text("Clear the Conversation")
             .css_classes(["flat"])
             .build();
+        // The Claude account the chat uses (see `chat::Account`).
+        let accounts = gio::Menu::new();
+        accounts.append(
+            Some("Semantic Editor's Account"),
+            Some("chat.account::app"),
+        );
+        accounts.append(
+            Some("Claude Code's Account"),
+            Some("chat.account::claude-code"),
+        );
+        let account = gtk::MenuButton::builder()
+            .icon_name("avatar-default-symbolic")
+            .tooltip_text("Claude Account")
+            .menu_model(&accounts)
+            .css_classes(["flat"])
+            .build();
         let top = gtk::Box::builder()
             .halign(gtk::Align::End)
             .margin_end(6)
             .build();
+        top.append(&account);
         top.append(&clear);
 
         let list = gtk::Box::builder()
@@ -435,6 +452,28 @@ impl ChatPane {
                 glib::spawn_future_local(async move { this.confirm_clear().await });
             }
         });
+
+        // Switching account: saved for every window; the usage shown was
+        // the other account's.
+        let account = gio::SimpleAction::new_stateful(
+            "account",
+            Some(glib::VariantTy::STRING),
+            &chat::Account::saved().name().to_variant(),
+        );
+        let weak = Rc::downgrade(&this);
+        account.connect_activate(move |action, target| {
+            let Some(name) = target.and_then(|t| t.get::<String>()) else {
+                return;
+            };
+            chat::Account::from_name(&name).save();
+            action.set_state(&name.to_variant());
+            if let Some(this) = weak.upgrade() {
+                this.usage.set_visible(false);
+            }
+        });
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(&account);
+        this.widget.insert_action_group("chat", Some(&actions));
         this
     }
 
