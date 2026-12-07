@@ -1,4 +1,4 @@
-//! Renders of slow blocks (diagrams, raw Typst) kept on disk, so reopening a
+//! Renders of the paper's blocks kept on disk, so reopening a
 //! document does not compile them again. One PNG (the raster) and one JSON
 //! file (the id-free layout) per render, named by the render's cache key.
 
@@ -9,8 +9,8 @@ use std::time::SystemTime;
 use crate::compile::Raster;
 use crate::layout::RawLayout;
 
-/// Files kept before the oldest renders are removed (two per render).
-const MAX_FILES: usize = 1000;
+/// Size kept before the least recently used renders are removed.
+const MAX_BYTES: u64 = 300 << 20;
 
 pub struct DiskCache {
     dir: PathBuf,
@@ -33,8 +33,16 @@ impl DiskCache {
 
     pub fn load(&self, key: u64) -> Option<(Raster, RawLayout)> {
         let (png, json) = self.paths(key);
-        let layout: RawLayout = serde_json::from_slice(&fs::read(json).ok()?).ok()?;
-        let pixmap = tiny_skia::Pixmap::decode_png(&fs::read(png).ok()?).ok()?;
+        let layout: RawLayout = serde_json::from_slice(&fs::read(&json).ok()?).ok()?;
+        let pixmap = tiny_skia::Pixmap::decode_png(&fs::read(&png).ok()?).ok()?;
+        // Used: kept longest (see `prune`).
+        let now = SystemTime::now();
+        for path in [&png, &json] {
+            let _ = fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|f| f.set_modified(now));
+        }
         let raster = Raster {
             width: pixmap.width(),
             height: pixmap.height(),
@@ -60,21 +68,27 @@ impl DiskCache {
         let _ = write_atomically(&png_path, &png).and_then(|_| write_atomically(&json_path, &json));
     }
 
-    /// Remove the oldest files beyond [`MAX_FILES`].
+    /// Remove the least recently used files beyond [`MAX_BYTES`]
+    /// (renders of deleted or changed papers are never used again).
     fn prune(&self) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let mut files: Vec<(SystemTime, PathBuf)> = entries
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
             .flatten()
-            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .filter_map(|e| {
+                let meta = e.metadata().ok()?;
+                Some((meta.modified().ok()?, meta.len(), e.path()))
+            })
             .collect();
-        if files.len() <= MAX_FILES {
-            return;
-        }
+        let mut size: u64 = files.iter().map(|(_, len, _)| len).sum();
         files.sort();
-        for (_, path) in &files[..files.len() - MAX_FILES] {
+        for (_, len, path) in &files {
+            if size <= MAX_BYTES {
+                break;
+            }
             let _ = fs::remove_file(path);
+            size -= len;
         }
     }
 }

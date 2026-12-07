@@ -380,11 +380,21 @@ fn counters_path(file: &gio::File) -> std::path::PathBuf {
 
 /// The counters saved for `file` (none if there are none or they do not read).
 pub(super) fn read_counters(file: &gio::File) -> editor_widget::SavedCounters {
-    std::fs::read(counters_path(file))
+    let path = counters_path(file);
+    // Used: not pruned (see `write_counters`).
+    let _ = std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
+
+/// Saved counters not used for this long are removed (their paper was
+/// deleted, moved or not opened for long).
+const COUNTERS_KEPT: std::time::Duration = std::time::Duration::from_secs(90 * 24 * 3600);
 
 /// Keep `counters` for the next time `file` is opened (a cache: failures
 /// are ignored).
@@ -394,6 +404,20 @@ pub(super) fn write_counters(file: &gio::File, counters: &editor_widget::SavedCo
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_vec(counters) {
-        let _ = std::fs::write(path, json);
+        let _ = std::fs::write(&path, json);
+    }
+    let Some(entries) = path.parent().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > COUNTERS_KEPT);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
