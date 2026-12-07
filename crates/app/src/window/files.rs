@@ -85,6 +85,7 @@ impl Window {
             Ok((doc, saved)) => {
                 let (history, chat) = saved.unzip();
                 self.close_block_editor();
+                self.editor.set_saved_counters(read_counters(&file));
                 self.set_document(doc, Some(file), history);
                 // The conversation saved with it.
                 if let Some(chat) = chat.flatten()
@@ -190,6 +191,7 @@ impl Window {
         match async { write_file(&file, zip?).await }.await {
             Ok(()) => {
                 *self.saved.borrow_mut() = saved;
+                write_counters(&file, &self.editor.saved_counters());
                 self.chat.mark_saved();
                 *self.file.borrow_mut() = Some(file);
                 *self.imported.borrow_mut() = None;
@@ -360,4 +362,38 @@ fn filters(kind: &str, extensions: &str) -> gio::ListStore {
     let store = gio::ListStore::new::<gtk::FileFilter>();
     store.append(&filter);
     store
+}
+
+/// Where the counters of the paper in `file` are kept between sessions
+/// (`SemEditor::saved_counters`): in the app's cache, by the file's URI.
+fn counters_path(file: &gio::File) -> std::path::PathBuf {
+    let key = gtk::glib::compute_checksum_for_string(
+        gtk::glib::ChecksumType::Sha256,
+        file.uri().as_str(),
+    )
+    .unwrap_or_default();
+    gtk::glib::user_cache_dir()
+        .join("semantic-editor")
+        .join("counters")
+        .join(format!("{key}.json"))
+}
+
+/// The counters saved for `file` (none if there are none or they do not read).
+pub(super) fn read_counters(file: &gio::File) -> editor_widget::SavedCounters {
+    std::fs::read(counters_path(file))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Keep `counters` for the next time `file` is opened (a cache: failures
+/// are ignored).
+pub(super) fn write_counters(file: &gio::File, counters: &editor_widget::SavedCounters) {
+    let path = counters_path(file);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(json) = serde_json::to_vec(counters) {
+        let _ = std::fs::write(path, json);
+    }
 }

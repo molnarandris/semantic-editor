@@ -58,6 +58,7 @@ impl SemEditor {
                     snippet: &v.snippet,
                     map: &v.map,
                     end: v.end.as_ref(),
+                    guess: v.guess.as_ref(),
                     start: v.start.as_ref(),
                     targets: &v.targets,
                 })
@@ -86,7 +87,9 @@ impl SemEditor {
             view.snippet = job.snippet.clone();
             view.map = job.map.clone();
             view.start = job.start;
-            view.end = None;
+            if let Some(end) = view.end.take() {
+                view.guess = Some(end);
+            }
             view.submitted = generation;
             view.definitions = definitions.clone();
             // The block changed; its stops follow the new tree right away
@@ -121,6 +124,7 @@ impl SemEditor {
                 snippet: &v.snippet,
                 map: &v.map,
                 end: v.end.as_ref(),
+                guess: v.guess.as_ref(),
                 start: v.start.as_ref(),
                 targets: &v.targets,
             })
@@ -555,6 +559,7 @@ impl SemEditor {
             let current = latest && view.start.is_some();
             if current {
                 view.end = end.or_else(|| view.start.clone());
+                view.guess.clone_from(&view.end);
             }
             (current || retargeted || blamed, retargeted)
         };

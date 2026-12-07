@@ -571,6 +571,10 @@ impl Window {
         let weak = Rc::downgrade(self);
         self.window.connect_destroy(move |_| {
             if let Some(this) = weak.upgrade() {
+                // For the next time the paper is opened.
+                if let Some(file) = this.file.borrow().as_ref() {
+                    files::write_counters(file, &this.editor.saved_counters());
+                }
                 WINDOWS.with(|w| w.borrow_mut().retain(|x| !Rc::ptr_eq(x, &this)));
             }
         });
@@ -705,6 +709,10 @@ impl Window {
 
     /// Show `doc` (from `file`, with its `history`; a new history if none).
     fn set_document(&self, doc: Document, file: Option<gio::File>, history: Option<History>) {
+        // The paper shown so far: its counters for the next time.
+        if let Some(old) = self.file.borrow().as_ref() {
+            files::write_counters(old, &self.editor.saved_counters());
+        }
         *self.history.borrow_mut() = history.or_else(|| History::new().ok());
         *self.saved.borrow_mut() = saved_state(&doc);
         *self.file.borrow_mut() = file;

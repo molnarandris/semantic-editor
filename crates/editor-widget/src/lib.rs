@@ -10,6 +10,21 @@ mod jobs;
 pub use imp::DEFAULT_ZOOM;
 pub use jobs::{Outside, number_label_block};
 
+/// What each block of a paper ended with (counters, the targets of its
+/// labels), by block id: saved between sessions, so opening the paper
+/// compiles every block at once instead of each waiting for the one before.
+/// Only a head start: a wrong value is put right as the renders arrive.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct SavedCounters {
+    blocks: std::collections::HashMap<u64, SavedBlock>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedBlock {
+    end: Option<typst_bridge::CounterState>,
+    targets: Vec<typst_bridge::LabelTarget>,
+}
+
 /// The compile errors of Typst `text` (blocks, as Claude proposes them)
 /// with `header` in force and references to the paper's labels `outside`
 /// working, as an answer card renders it; empty if it compiles. Slow (it
@@ -100,6 +115,17 @@ impl SemEditor {
     /// Replace the document and re-render every block.
     pub fn set_document(&self, doc: Document) {
         self.imp().set_document(doc);
+    }
+
+    /// Counters for the next [`Self::set_document`] (from
+    /// [`Self::saved_counters`] of the same paper, last session).
+    pub fn set_saved_counters(&self, saved: SavedCounters) {
+        *self.imp().saved.borrow_mut() = saved;
+    }
+
+    /// What the blocks ended with as rendered so far, to save.
+    pub fn saved_counters(&self) -> SavedCounters {
+        self.imp().saved_counters()
     }
 
     pub fn document(&self) -> Ref<'_, Document> {

@@ -38,6 +38,10 @@ pub struct Submitted<'a> {
     /// Counter-sensitive blocks: the counters at the end of the submitted
     /// render, once it arrived.
     pub end: Option<&'a CounterState>,
+    /// The end counters last known (an older render's, or saved from the
+    /// last session) while `end` is not: the blocks after go ahead from
+    /// it; when the real end differs, they are stale and compile again.
+    pub guess: Option<&'a CounterState>,
     /// Counter-sensitive blocks: the counters at the start of the
     /// submitted render.
     pub start: Option<&'a CounterState>,
@@ -784,8 +788,10 @@ fn block_jobs(
         let prev = submitted.get(index);
         let current =
             prev.is_some_and(|p| *p.around == around && p.snippet == snippet && *p.map == map);
-        if sensitive && current {
-            chain = prev.and_then(|p| p.end.cloned());
+        if sensitive {
+            // Its end, or while it compiles its last known end: the blocks
+            // after go ahead (a new block has none: they wait).
+            chain = prev.and_then(|p| p.end.or(p.guess).cloned());
         }
         if !current {
             jobs.push(Job {
@@ -816,6 +822,7 @@ mod tests {
         snippet: String,
         map: SpanMap,
         end: Option<CounterState>,
+        guess: Option<CounterState>,
         start: Option<CounterState>,
         targets: Vec<LabelTarget>,
     }
@@ -828,6 +835,7 @@ mod tests {
                 snippet: &v.snippet,
                 map: &v.map,
                 end: v.end.as_ref(),
+                guess: v.guess.as_ref(),
                 start: v.start.as_ref(),
                 targets: &v.targets,
             })
@@ -856,11 +864,14 @@ mod tests {
         views.resize_with(blocks.len(), View::default);
         let jobs = stale_blocks(blocks, header, false, &submitted(views));
         for job in &jobs {
+            let old = &mut views[job.index];
+            let guess = old.end.take().or(old.guess.take());
             views[job.index] = View {
                 around: job.around.clone(),
                 snippet: job.snippet.clone(),
                 map: job.map.clone(),
                 end: None,
+                guess,
                 start: job.start.clone(),
                 ..Default::default()
             };
@@ -949,8 +960,9 @@ mod tests {
         views[2].end = Some(state(2));
         assert_eq!(submit(&d.blocks, "", &mut views), [4]);
 
+        // A new header: all at once, from the last known counters.
         let header = "#set heading(numbering: \"1.\")";
-        assert_eq!(submit(&d.blocks, header, &mut views), [0, 1, 3, 6]);
+        assert_eq!(submit(&d.blocks, header, &mut views), [0, 1, 2, 3, 4, 5, 6]);
     }
 
     /// Code blocks apply to the blocks after them and are not part of the
@@ -1046,11 +1058,12 @@ mod tests {
         views[5].end = Some(counters(&[2], &[0]));
         assert!(submit(&d.blocks, "H", &mut views).is_empty());
 
-        // Editing the first code block: everything after it, nothing before.
+        // Editing the first code block: everything after it, nothing before
+        // (the heading after the appendix code from its last known start).
         d.blocks[1] = d.raw("#let a = 2");
-        assert_eq!(submit(&d.blocks, "H", &mut views), [1, 2, 3, 4]);
+        assert_eq!(submit(&d.blocks, "H", &mut views), [1, 2, 3, 4, 5]);
         views[3].end = Some(counters(&[1], &[0]));
-        assert_eq!(submit(&d.blocks, "H", &mut views), [5]);
+        assert!(submit(&d.blocks, "H", &mut views).is_empty());
         views[5].end = Some(counters(&[2], &[0]));
 
         // Showing code: only the code blocks.
@@ -1228,11 +1241,14 @@ mod tests {
             rounds += 1;
             assert!(rounds < 10, "settles");
             for job in &jobs {
+                let old = &mut views[job.index];
+                let guess = old.end.take().or(old.guess.take());
                 views[job.index] = View {
                     around: job.around.clone(),
                     snippet: job.snippet.clone(),
                     map: job.map.clone(),
                     end: None,
+                    guess,
                     start: job.start.clone(),
                     targets: std::mem::take(&mut views[job.index].targets),
                 };
@@ -1404,9 +1420,9 @@ mod tests {
         jobs.iter().find(|j| j.index == index)?.start.clone()
     }
 
-    /// A forced re-render (zoom, width) clears the submitted snippets; blocks
-    /// waiting for the chain are still re-rendered when it reaches them, even
-    /// though their counters did not change.
+    /// A forced re-render (zoom, width) clears the submitted snippets: every
+    /// block goes at once, the later ones from the last known counters of
+    /// the ones before; a block whose start turns out wrong compiles again.
     #[test]
     fn forced_renders_reach_waiting_blocks() {
         let mut d = Document::empty();
@@ -1426,9 +1442,17 @@ mod tests {
         for view in &mut views {
             view.snippet.clear();
         }
-        assert_eq!(submit(&d.blocks, "", &mut views), [0, 1]);
+        assert_eq!(submit(&d.blocks, "", &mut views), [0, 1, 2]);
         views[0].end = Some(state(1));
-        assert_eq!(submit(&d.blocks, "", &mut views), [2]);
+        assert!(submit(&d.blocks, "", &mut views).is_empty(), "guessed right");
+
+        for view in &mut views {
+            view.snippet.clear();
+        }
+        assert_eq!(submit(&d.blocks, "", &mut views), [0, 1, 2]);
+        views[0].end = Some(state(7));
+        assert_eq!(submit(&d.blocks, "", &mut views), [2], "guessed wrong");
+        assert!(views[2].around.prefix.contains("update((7,))"));
     }
 
     /// With the compiler: citations render (each block compiles), numbered

@@ -66,6 +66,10 @@ struct BlockView {
     /// submitted job, and at its end once its result arrived.
     start: Option<CounterState>,
     end: Option<CounterState>,
+    /// The end counters last known (from a render, or saved from the last
+    /// session), kept while a new job compiles: the blocks after start from
+    /// it instead of waiting (see `jobs::Submitted::guess`).
+    guess: Option<CounterState>,
     /// What the labels the block defines point to, from its latest render
     /// (kept while a new one compiles).
     targets: Vec<LabelTarget>,
@@ -114,6 +118,7 @@ impl BlockView {
             map: SpanMap::default(),
             start: None,
             end: None,
+            guess: None,
             targets: vec![],
             submitted: 0,
             definitions: Arc::from(""),
@@ -194,6 +199,9 @@ struct Preview {
 pub struct SemEditor {
     pub(crate) editor: RefCell<Editor>,
     views: RefCell<Vec<BlockView>>,
+    /// Counters and label targets saved from the last session, given to
+    /// the views of the next document set (see `SemEditor::set_saved_counters`).
+    pub(crate) saved: RefCell<crate::SavedCounters>,
     preview: RefCell<Preview>,
     outline: RefCell<HashMap<NodeId, OutlineEntry>>,
     /// Snippet renders waiting for their result, by job id.
@@ -601,6 +609,18 @@ impl SemEditor {
         *self.editor.borrow_mut() = editor;
         self.views.borrow_mut().clear();
         self.sync_views();
+        // Saved counters and targets: every block can start at once.
+        let saved = self.saved.take();
+        if !saved.blocks.is_empty() {
+            for view in self.views.borrow_mut().iter_mut() {
+                if let Some(block) = saved.blocks.get(&view.id.0) {
+                    view.guess = block.end.clone();
+                    view.targets = block.targets.clone();
+                }
+            }
+            let numbers = self.block_numbers(&self.editor.borrow());
+            self.editor.borrow_mut().set_block_numbers(numbers);
+        }
         self.submit_blocks(true);
         self.obj().queue_resize();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
@@ -791,6 +811,23 @@ impl SemEditor {
         if changed {
             self.after_command(false);
         }
+    }
+
+    pub(crate) fn saved_counters(&self) -> crate::SavedCounters {
+        let blocks = self
+            .views
+            .borrow()
+            .iter()
+            .filter(|v| v.end.is_some() || v.guess.is_some() || !v.targets.is_empty())
+            .map(|v| {
+                let block = crate::SavedBlock {
+                    end: v.end.clone().or_else(|| v.guess.clone()),
+                    targets: v.targets.clone(),
+                };
+                (v.id.0, block)
+            })
+            .collect();
+        crate::SavedCounters { blocks }
     }
 
     /// Match the views to the document's blocks, keeping renders by id.

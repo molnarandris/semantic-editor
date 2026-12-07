@@ -77,9 +77,13 @@ git (the commit messages say what changed and why).
   as label-named restates), each at its own start state, so the copies store
   themselves with their numbers; ctheorems then filters as in the document.
 - Counter chain (`counters.rs`, `jobs::stale_blocks_editing`): a sensitive block is
-  submitted only once the previous sensitive block's end state is known; a changed
-  end state ripples down one compile at a time, an unchanged one stops it. A failed
-  block passes its start state on. Forced re-renders clear the views' submitted
+  submitted once the previous sensitive block's end state is known, or guessed: its
+  last known end (an older render's, or saved from the last session in the app's
+  cache, `counters/<sha256 of the file URI>.json`, written on save, close and opening
+  another paper). A changed end state ripples down one compile at a time, an
+  unchanged one stops it. A failed block passes its start state on. Saved label
+  targets seed the reference stand-ins the same way. FT (446 blocks, 2026-12-07):
+  first open 573 compiles / 9.1 s, with saved counters 446 / 5.2 s. Forced re-renders clear the views' submitted
   snippets rather than passing a flag.
 - Failed pieces: errors come back with their place (`compile_located`, the error's
   span then its trace); the innermost node there is blamed if it is a code piece or
