@@ -2539,6 +2539,40 @@ fn renaming_a_label_renames_its_references() {
     assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
 }
 
+/// The label pop-up: a label set at once, its references following in the
+/// same undo step; chars Typst does not allow are refused; empty removes
+/// it, and a block without one gets one.
+#[test]
+fn set_label_renames_references() {
+    let mut d = Document::empty();
+    let y = d.ident("y");
+    let mut disp = d.display(vec![y]);
+    disp.label = "eq:a".into();
+    let (t1, r) = (d.text("see "), d.reference("eq:a"));
+    let t2 = d.text("");
+    let p = d.paragraph(vec![t1, r, t2]);
+    let id = disp.id;
+    d.blocks = vec![disp, p];
+    let mut e = Editor::new(d);
+    let caret = e.caret().clone();
+    assert!(!e.set_label(id, "eq a"), "no spaces in a label");
+    assert!(!e.set_label(id, "eq:a"), "unchanged");
+    assert!(e.set_label(id, "eq:b"));
+    assert_eq!(e.doc().blocks[0].label, "eq:b");
+    assert_eq!(texts(&e)[1], "see @{eq:b}");
+    assert_eq!(*e.caret(), caret, "the caret stays");
+    e.doc().check_invariants().unwrap();
+    assert!(e.undo());
+    assert_eq!(e.doc().blocks[0].label, "eq:a");
+    assert_eq!(texts(&e)[1], "see @{eq:a}");
+    assert!(e.set_label(id, ""));
+    assert_eq!(e.doc().blocks[0].label, "");
+    assert!(e.set_label(id, "eq:new"));
+    assert_eq!(e.doc().blocks[0].label, "eq:new");
+    let para = e.doc().blocks[1].id;
+    assert!(!e.set_label(para, "p"), "a paragraph has no label");
+}
+
 /// Across blocks inside a proof (over a display formula): the blocks of
 /// the proof's body, not the whole proof.
 #[test]

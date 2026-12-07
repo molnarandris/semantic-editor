@@ -807,7 +807,7 @@ impl Editor {
 
     /// The label of `block` was `before`: references to that name follow
     /// it to the current one (not from or to no label).
-    fn rename_refs(&mut self, block: NodeId, before: &str) {
+    pub(super) fn rename_refs(&mut self, block: NodeId, before: &str) {
         let Some(now) = self.doc.block(block).map(|b| b.label.clone()) else {
             return;
         };

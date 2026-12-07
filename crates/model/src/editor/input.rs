@@ -709,6 +709,48 @@ impl Editor {
         self.commit(vec![op], after, Last::Typing { space: false })
     }
 
+    /// Set the label of `block` (a labelable one) to `label` (empty: none),
+    /// as the label pop-up does: references to the old name follow, in the
+    /// same undo step. False if nothing changed or `label` has chars Typst
+    /// does not allow in a label.
+    pub fn set_label(&mut self, block: NodeId, label: &str) -> bool {
+        if !label.chars().all(is_label_char) {
+            return false;
+        }
+        let Some(before) = self
+            .doc
+            .block(block)
+            .filter(|b| b.kind.labelable())
+            .map(|b| b.label.clone())
+        else {
+            return false;
+        };
+        if before == label {
+            return false;
+        }
+        let mut ops = vec![];
+        if !before.is_empty() {
+            ops.push(Op::Delete {
+                seq: Seq::Label(block),
+                index: 0,
+                count: before.chars().count(),
+            });
+        }
+        if !label.is_empty() {
+            ops.push(Op::Insert {
+                seq: Seq::Label(block),
+                index: 0,
+                items: Items::Text(label.into()),
+            });
+        }
+        let caret = self.caret.clone();
+        if !self.commit(ops, caret, Last::Other) {
+            return false;
+        }
+        self.rename_refs(block, &before);
+        true
+    }
+
     /// Put the caret at the end of the label of the block it is in (or of
     /// the environment around it), as a click on the label's pill does.
     pub fn enter_label(&mut self) -> bool {
