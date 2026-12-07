@@ -31,7 +31,8 @@ Items that are Claude's own ideas, not the user's requests, are marked *(idea)*.
 
 ## Open questions for the user
 
-- A keyboard way into a label pill and an options tab (today only a click or ↑).
+- A keyboard way into a label (today only the pointer on its number) and an options
+  tab (today only a click or ↑).
 
 ## Wishlist
 

@@ -202,9 +202,16 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **Function shapes by parsing, not compiling** (`calls.rs`): it runs on every
   keystroke. In math a wildcard import does not hide Typst's own functions (else
   `hat(Delta)` showed as `^(Δ)` after ctheorems' `: *`).
-- **Widget-drawn decorations** (label pills, reference tint, `&` marks, outlines,
+- **Widget-drawn decorations** (reference tint, `&` marks, outlines,
   options tabs) instead of Typst output: no recompile on caret moves, and the typeset
   spacing never changes.
+- **Labels in a pop-up on the number** (user's choice, 2026-12-07; the pills beside
+  the page went): the render keeps the text Typst makes (`BlockLayout::generated`:
+  glyphs whose span is an element's, not source text, or another file's or the
+  header's), merged into runs. A run with an element is that block's number; one
+  without (a theorem's head from ctheorems or the header) counts at the block's top
+  left. The field sets the label through `Editor::set_label` (references follow, one
+  undo step); it is the one pop-up that takes the focus, as it is typed in.
 - **Pop-ups that never take focus** (completion list, selection pop-up: focusless
   `gtk::Popover`, buttons `can_focus(false)`): the editor keeps the keys and the input
   method; drawn in the widget they were cut to its size.

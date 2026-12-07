@@ -7,7 +7,7 @@ Formulas are trees: the caret moves into fractions, scripts and function argumen
 Typst's own output, and the document saves and exports as ordinary Typst.
 
 ![The editor with the sample document: outline pane, numbered headings, an equation, a
-CeTZ diagram in a figure, label pills beside the page](docs/screenshots/editor.png)
+CeTZ diagram in a figure](docs/screenshots/editor.png)
 
 > **Status:** an early prototype. Expect rough edges, and keep backups of anything
 > important.
@@ -44,7 +44,8 @@ and their own file formats. This editor tries to give you both:
   symbol steps through its variants, as in TeXmacs (`*`: ⋅ × ∗ ⋆ ∘ ⊗), those the paper
   uses most first; a pop-up shows them once Tab is pressed, to click.
 - **Figures** with captions: pictures copied into the project, CeTZ diagrams.
-- **Labels and references:** labels shown as pills beside the page. `@` offers the
+- **Labels and references:** resting the pointer on a number (an equation's "(3)", a
+  theorem's "Lemma 3.", a section's "2.1") shows its label, to edit or add. `@` offers the
   labels, or a number: `@Eq. 15`. Ctrl+click follows a reference. Renaming a label
   takes its references along. BibTeX citations.
 - **Selection, copy and paste** as Typst source, so text from any `.typ` file can be

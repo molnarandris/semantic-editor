@@ -359,7 +359,6 @@ mod tests {
             line,
             depth: 0,
             edge: false,
-            label: false,
             tab: false,
         }
     }

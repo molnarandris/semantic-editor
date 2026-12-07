@@ -40,24 +40,17 @@ pub struct Stop {
     pub depth: usize,
     /// Just before/after an environment (outside it): Home/End stay inside.
     pub edge: bool,
-    /// In a label pill (beside the page): clicks and line moves reach it
-    /// only right of the page.
-    pub label: bool,
     /// In the options tab of a math call (above it): line moves, Home/End
     /// and clicks on the page never reach it (see [`tab_hit`]).
     pub tab: bool,
 }
 
-/// The label pill beside a labelled block, in pt: its distance from the
-/// right edge of the content, its inner padding, its font size and the
-/// advance of one char (its text is drawn char by char at these places).
-pub const PILL_GAP_PT: f64 = 14.0;
+/// A math call's options tab, in pt: its inner padding, its font size and
+/// the advance of one char (its text is drawn char by char at these
+/// places).
 pub const PILL_PAD_PT: f64 = 4.0;
 pub const PILL_FONT_PT: f64 = 7.5;
 pub const PILL_CHAR_PT: f64 = 4.6;
-/// Extent of the pill above and below the baseline of its line.
-const PILL_ABOVE_PT: f64 = 8.5;
-pub const PILL_BELOW_PT: f64 = 3.0;
 
 /// All caret positions of a block, in document order.
 pub fn stops(block: &BlockNode, layout: Option<&BlockLayout>) -> Vec<Stop> {
@@ -89,7 +82,6 @@ pub fn stops(block: &BlockNode, layout: Option<&BlockLayout>) -> Vec<Stop> {
             line: baseline,
             depth: 0,
             edge: false,
-            label: false,
             tab: false,
         });
     }
@@ -117,7 +109,6 @@ fn stop(
         line,
         depth: 0,
         edge: false,
-        label: false,
         tab: false,
     }
 }
@@ -382,36 +373,6 @@ fn code_stops(
         .collect()
 }
 
-/// The stops of `block` in layout `l`: the whole rendered block (`top`), or
-/// a block inside an environment, whose stops come from the environment's
-/// layout.
-fn block_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
-    let mut out = content_stops(block, l, top);
-    if !block.kind.labelable() {
-        return out;
-    }
-    let Some(first) = out.first() else {
-        return out;
-    };
-    // A formula's label is centred on it, like its number.
-    let mid = matches!(block.kind, Block::DisplayMath(_)).then(|| {
-        let top = out.iter().map(|s| s.top).fold(f64::INFINITY, f64::min);
-        let bottom = out
-            .iter()
-            .map(|s| s.bottom)
-            .fold(f64::NEG_INFINITY, f64::max);
-        (top + bottom) / 2.0
-    });
-    let label = label_stops(block, first.line, mid, l.width);
-    // An environment's label comes before the position just after it.
-    let at = match out.last() {
-        Some(s) if s.edge && out.len() > 1 => out.len() - 1,
-        _ => out.len(),
-    };
-    out.splice(at..at, label);
-    out
-}
-
 /// The options tab of a math call: on the top edge of its outline (which
 /// lies [`CALL_PAD_PT`] outside the call's box), its text drawn char by
 /// char at its positions like a label pill's. Its stops keep the formula's
@@ -482,31 +443,10 @@ pub fn tab_hit<'a>(
     })?
 }
 
-/// The positions in the label pill of `block`, on the line at `line`:
-/// on its baseline, or centred at height `mid`. The pill's text sits
-/// [`PILL_BELOW_PT`] above its bottom.
-fn label_stops(block: &BlockNode, line: f64, mid: Option<f64>, width: f64) -> Vec<Stop> {
-    let x0 = width + PILL_GAP_PT + PILL_PAD_PT;
-    let text = mid.map_or(line, |m| m + (PILL_ABOVE_PT - PILL_BELOW_PT) / 2.0);
-    (0..=block.label.chars().count())
-        .map(|k| Stop {
-            label: true,
-            tab: false,
-            ..stop(
-                block,
-                vec![Step::Label],
-                k,
-                x0 + k as f64 * PILL_CHAR_PT,
-                text - PILL_ABOVE_PT,
-                text + PILL_BELOW_PT,
-                line,
-            )
-        })
-        .collect()
-}
-
-/// The stops of `block` without its label.
-fn content_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
+/// The stops of `block` in layout `l`: the whole rendered block (`top`), or
+/// a block inside an environment, whose stops come from the environment's
+/// layout.
+fn block_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
     match &block.kind {
         Block::Paragraph(inlines) | Block::Heading { inlines, .. } | Block::Caption(inlines) => {
             inline_stops(block, inlines, l)
@@ -1044,28 +984,13 @@ pub fn lines(stops: &[Stop]) -> Vec<Vec<usize>> {
 const DEPTH_PT: f64 = 0.5;
 const CLICK_DEPTH_PT: f64 = 0.01;
 
-/// The stops of `line` that line moves and clicks reach: not those of a
-/// label pill or an options tab (clicks on those are found first).
+/// The stops of `line` that line moves and clicks reach: not those of an
+/// options tab (clicks on those are found first).
 fn reachable<'a>(stops: &'a [Stop], line: &[usize]) -> Vec<&'a Stop> {
     line.iter()
         .map(|&i| &stops[i])
-        .filter(|s| !s.tab && !s.label)
+        .filter(|s| !s.tab)
         .collect()
-}
-
-/// The position in a label pill for a click at `(x, y)`: from where the
-/// pill starts on to the right, at the pill's height.
-fn label_hit(stops: &[Stop], x: f64, y: f64) -> Option<&Stop> {
-    let pill: Vec<&Stop> = stops
-        .iter()
-        .filter(|s| s.label && y >= s.top - 1.0 && y <= s.bottom + 1.0)
-        .collect();
-    let start = pill.iter().map(|s| s.x).fold(f64::INFINITY, f64::min);
-    if x < start - PILL_PAD_PT - 2.0 {
-        return None;
-    }
-    pill.into_iter()
-        .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
 }
 
 /// The stop of `line` closest to `x` (preferring shallower positions).
@@ -1080,11 +1005,11 @@ pub fn nearest_in_line<'a>(stops: &'a [Stop], line: &[usize], x: f64) -> Option<
 pub fn line_edge<'a>(stops: &'a [Stop], line: &[usize], end: bool) -> Option<&'a Stop> {
     // Home/End stay inside an environment: its edges only on a line of
     // nothing else.
-    let inside = line.iter().any(|&i| !stops[i].edge && !stops[i].label);
+    let inside = line.iter().any(|&i| !stops[i].edge);
     let stops = line
         .iter()
         .map(|&i| &stops[i])
-        .filter(|s| !s.tab && !s.label && !(inside && s.edge));
+        .filter(|s| !s.tab && !(inside && s.edge));
     if end {
         stops.max_by(|a, b| a.x.total_cmp(&b.x))
     } else {
@@ -1095,9 +1020,6 @@ pub fn line_edge<'a>(stops: &'a [Stop], line: &[usize], end: bool) -> Option<&'a
 /// The caret position for a click at `(x, y)` in block coordinates: the
 /// nearest line vertically, then the nearest position on it.
 pub fn hit(stops: &[Stop], x: f64, y: f64) -> Option<&Stop> {
-    if let Some(s) = label_hit(stops, x, y) {
-        return Some(s);
-    }
     let lines = lines(stops);
     let line = lines.iter().min_by(|a, b| {
         let key = |line: &Vec<usize>| {
@@ -1154,53 +1076,10 @@ mod tests {
     use model::{Document, ListKind};
     use typst_bridge::{Around, BridgeWorld, block_document, compile, raw_layout, serialize_block};
 
-    /// The stops without the label pill's (most tests are about content).
-    fn stops(block: &BlockNode, layout: Option<&BlockLayout>) -> Vec<Stop> {
-        super::stops(block, layout)
-            .into_iter()
-            .filter(|s| !s.label)
-            .collect()
-    }
-
-    /// Label stops: after the content (an environment's: before the position
-    /// just after it), right of the page on the block's first line, one per
-    /// char; clicks reach them only there.
+    /// The stops follow the model's positions: a figure's caption's text
+    /// under its body, an environment's position after it last.
     #[test]
-    fn label_pills() {
-        let mut e = model::Editor::new(Document::new());
-        e.insert_text("= Intro");
-        into_label(&mut e, "sec");
-        let block = e.doc().blocks[0].clone();
-        let l = layout_of(&block, 300.0);
-        let s = super::stops(&block, Some(&l));
-        let label: Vec<&Stop> = s.iter().filter(|s| s.label).collect();
-        assert_eq!(label.len(), 4);
-        assert!(label[0].x > 300.0 && (label[3].x - label[0].x - 3.0 * PILL_CHAR_PT).abs() < 0.01);
-        assert!((label[0].line - s[0].line).abs() < 0.01);
-        // A click right of the text but on the page stays in the text.
-        let y = s[0].line - 2.0;
-        assert!(!hit(&s, 250.0, y).unwrap().label);
-        assert_eq!(hit(&s, label[2].x + 0.5, y).unwrap().cursor.offset, 2);
-        // End and line moves stay in the text: only a click enters a label.
-        let lines = lines(&s);
-        assert!(!line_edge(&s, &lines[0], true).unwrap().label);
-        assert!(!nearest_in_line(&s, &lines[0], 400.0).unwrap().label);
-        // A formula's label is centred on it (as its number is), here above
-        // the baseline: a fraction reaches further up than down.
-        let mut e = model::Editor::new(Document::new());
-        e.insert_text("$$a/b");
-        into_label(&mut e, "eq");
-        let block = e.doc().blocks[0].clone();
-        let s = super::stops(&block, Some(&layout_of(&block, 300.0)));
-        let content: Vec<&Stop> = s.iter().filter(|s| !s.label).collect();
-        let top = content.iter().map(|s| s.top).fold(f64::INFINITY, f64::min);
-        let bottom = content.iter().map(|s| s.bottom).fold(0.0, f64::max);
-        let pill = s.iter().find(|s| s.label).unwrap();
-        let centre = (pill.top + pill.bottom) / 2.0;
-        assert!((centre - (top + bottom) / 2.0).abs() < 0.01, "{pill:?}");
-        assert!(pill.bottom < content[0].line, "{pill:?}");
-        assert_eq!(hit(&s, pill.x, centre).map(|s| s.label), Some(true));
-        // A figure: its caption's text has stops, under the body.
+    fn stops_of_figures_and_environments() {
         let mut e = model::Editor::new(Document::new());
         e.insert_text("#figure Body");
         e.move_right();
@@ -1210,7 +1089,6 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s
             .iter()
-            .filter(|s| !s.label)
             .map(|s| s.cursor.clone())
             .collect();
         assert_eq!(got, e.doc().positions(&block));
@@ -1232,17 +1110,9 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s
             .iter()
-            .filter(|s| !s.label)
             .map(|s| s.cursor.clone())
             .collect();
         assert_eq!(got, e.doc().positions(&block));
-    }
-
-    /// Type `text` into the label of the caret's block, entered as a click
-    /// on its pill does.
-    fn into_label(e: &mut model::Editor, text: &str) {
-        assert!(e.enter_label());
-        e.insert_text(text);
     }
 
     /// A `*` script on brackets (written `attach(..., t: *)`) has a box:
@@ -1339,7 +1209,6 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s
             .iter()
-            .filter(|s| !s.label)
             .map(|s| s.cursor.clone())
             .collect();
         assert_eq!(got, d.positions(&block));
@@ -1375,7 +1244,6 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s
             .iter()
-            .filter(|s| !s.label)
             .map(|s| s.cursor.clone())
             .collect();
         assert_eq!(got, d.positions(&block));
@@ -1531,7 +1399,7 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s
             .iter()
-            .filter(|s| !s.tab && !s.label)
+            .filter(|s| !s.tab)
             .map(|s| s.cursor.clone())
             .collect();
         assert_eq!(got, d.positions(&block));
@@ -1810,7 +1678,6 @@ mod tests {
         let l = raw_layout(&world, &doc.pages()[0], offset).resolve(&map);
         let s: Vec<Stop> = stops(&env, Some(&l))
             .into_iter()
-            .filter(|s| !s.label)
             .collect();
         let lines = lines(&s);
         let mids: Vec<f64> = lines

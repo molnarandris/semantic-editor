@@ -142,6 +142,22 @@ impl SemEditor {
         });
         obj.add_controller(focus);
 
+        // The label pop-up: the pointer resting on a number.
+        let motion = gtk::EventControllerMotion::new();
+        let weak = obj.downgrade();
+        motion.connect_motion(move |_, x, y| {
+            if let Some(obj) = weak.upgrade() {
+                obj.imp().label_hover(Some((x, y)));
+            }
+        });
+        let weak = obj.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(obj) = weak.upgrade() {
+                obj.imp().label_hover(None);
+            }
+        });
+        obj.add_controller(motion);
+
         // A remark's text when the pointer is on its shading or bar; a
         // citation's full reference; a web link's address.
         obj.set_has_tooltip(true);

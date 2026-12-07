@@ -5,6 +5,7 @@
 mod compile;
 mod draw;
 mod input;
+mod label_popup;
 mod popup;
 mod quote;
 mod selection_popup;
@@ -276,6 +277,13 @@ pub struct SemEditor {
     var_popup: OnceCell<(gtk::Popover, gtk::Box)>,
     var_key: RefCell<Option<CursorPath>>,
     var_tabbed: Cell<bool>,
+    /// The label pop-up (see `label_popup.rs`): it and its field, the block
+    /// it is for, the block whose number the pointer rests on (it shows
+    /// soon) and the timer showing or hiding it.
+    label_popup: OnceCell<(gtk::Popover, gtk::Entry)>,
+    label_block: Cell<Option<NodeId>>,
+    label_pending: Cell<Option<NodeId>>,
+    label_timer: RefCell<Option<glib::SourceId>>,
     /// Places shaded as remarks' ranges are (those of a replacement from
     /// Claude, while shown).
     pub(crate) places: RefCell<Vec<model::Anchor>>,
@@ -346,7 +354,6 @@ fn broken_stops(doc: &Document, block: &BlockNode, view: &BlockView) -> Vec<Stop
             line: height,
             depth: 0,
             edge: false,
-            label: false,
             tab: false,
         })
         .collect()
@@ -473,6 +480,10 @@ impl ObjectImpl for SemEditor {
         if let Some((popup, _)) = self.var_popup.get() {
             popup.unparent();
         }
+        self.hide_label_popup();
+        if let Some((popup, _)) = self.label_popup.get() {
+            popup.unparent();
+        }
     }
 }
 
@@ -586,7 +597,6 @@ impl WidgetImpl for SemEditor {
             y += h + view.gap * zoom;
         }
 
-        self.snapshot_label_pills(snapshot, x0, scroll, obj.has_focus());
         if obj.has_focus() {
             self.snapshot_formula_marks(snapshot, x0, scroll);
             self.snapshot_call_tab(snapshot, x0, scroll);
@@ -1271,6 +1281,7 @@ impl SemEditor {
                     obj.queue_draw();
                     obj.imp().update_selection_popup(true);
                     obj.imp().drop_variant_popup();
+                    obj.imp().drop_label_popup();
                 }
             });
         }

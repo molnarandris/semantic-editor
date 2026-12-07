@@ -405,6 +405,19 @@ const BIBLIOGRAPHY: &str = "@article{fannes1992,
 }";
 
 /// The last section, typed key by key at the end of `doc`.
+/// Label the caret's block (or the environment around it), as the label
+/// pop-up does; the caret goes to the block's end (an environment's: it
+/// stays).
+fn label(e: &mut Editor, name: &str) -> model::NodeId {
+    let block = e.label_focus().expect("a labelable block");
+    assert!(e.set_label(block, name));
+    if !e.doc().is_env(block) {
+        let end = e.doc().end_of(e.doc().block(block).expect("the block"));
+        e.set_caret(end);
+    }
+    block
+}
+
 fn typed_section(doc: Document) -> Document {
     let mut e = Editor::new(doc);
     e.set_symbol_resolver(typst_bridge::resolve_symbol);
@@ -413,12 +426,9 @@ fn typed_section(doc: Document) -> Document {
     let end = e.doc().doc_end();
     e.set_caret(end);
 
-    // A heading with a label: into the label's pill (as a click on it
-    // does), Enter back to the heading's end, Enter on.
+    // A heading with a label (as the label pop-up gives it), Enter on.
     e.insert_text("= Notation and markup");
-    e.enter_label();
-    e.insert_text("sec:notation");
-    e.enter();
+    label(&mut e, "sec:notation");
     e.enter();
 
     // Markup in text.
@@ -445,9 +455,7 @@ fn typed_section(doc: Document) -> Document {
     let png = include_bytes!("../../../data/sample/correlations.png");
     e.insert_picture("correlations.png", png.to_vec(), false);
     e.insert_text("Correlations in a matrix product state decay exponentially.");
-    e.enter_label();
-    e.insert_text("fig:correlations");
-    let figure = e.label_focus().expect("the figure");
+    let figure = label(&mut e, "fig:correlations");
     let picture = e
         .doc()
         .block(figure)
@@ -474,9 +482,7 @@ fn typed_section(doc: Document) -> Document {
     e.insert_text("$$|x| = cases(x \"if\" x >= 0");
     e.enter();
     e.insert_text("-x \"otherwise\")");
-    e.enter_label();
-    e.insert_text("eq:abs");
-    e.enter();
+    label(&mut e, "eq:abs");
     e.enter();
     e.insert_text("Aligned equations put `&` where lines align and `\\` between them:");
     e.enter();
@@ -487,9 +493,7 @@ fn typed_section(doc: Document) -> Document {
     e.escape();
     e.insert_text(" + 2 b c + c^2");
     e.escape();
-    e.enter_label();
-    e.insert_text("eq:square");
-    e.enter();
+    label(&mut e, "eq:square");
     e.enter();
 
     // A term list: `/ `, the term, `:` on to its description. Enter starts
