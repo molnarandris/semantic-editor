@@ -298,14 +298,12 @@ impl SemEditor {
     }
 
     /// Shift + a move: the caret moves, the selection's anchor stays.
+    /// Shift + a move: the move extends the selection (one command, so the
+    /// redraw, the selection pop-up and `caret-moved` see the selection).
     fn run_selecting(&self, cmd: Command) {
-        let anchor = self.editor.borrow().anchor();
+        self.editor.borrow_mut().set_selecting(true);
         self.run(cmd);
-        self.editor.borrow_mut().set_anchor(anchor);
-        self.obj().queue_draw();
-        // `run` saw no selection (the anchor was set back only now): the
-        // pop-up shows for a keyboard selection as for a mouse one.
-        self.update_selection_popup(false);
+        self.editor.borrow_mut().set_selecting(false);
     }
 
     fn run(&self, cmd: Command) {

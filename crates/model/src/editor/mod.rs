@@ -148,6 +148,9 @@ pub struct Editor {
     /// The other end of a range selection (Shift + a move, a drag); the
     /// caret is its head. `None`: no range.
     anchor: Option<CursorPath>,
+    /// Shift is held: a move extends the selection instead of ending it
+    /// (see [`Self::set_selecting`]).
+    selecting: bool,
     /// The label the caret is in and its name when the caret came in: when
     /// the caret leaves it renamed, references follow.
     label_start: Option<(NodeId, String)>,
@@ -355,6 +358,7 @@ impl Editor {
             math_calls: None,
             back: vec![],
             anchor: None,
+            selecting: false,
             label_start: None,
             numbers: HashMap::new(),
             outside_numbers: vec![],
@@ -472,10 +476,11 @@ impl Editor {
 
     /// Move the caret (e.g. after a click). Invalid carets are repaired.
     pub fn set_caret(&mut self, caret: CursorPath) {
+        let keep = self.kept_anchor();
         self.finish_word();
         self.selected = None;
-        self.anchor = None;
         let old = std::mem::replace(&mut self.caret, self.doc.fix_cursor(&caret));
+        self.anchor = keep.filter(|a| *a != self.caret);
         self.last = Last::Other;
         self.held_trail = None;
         self.drop_left_title(&old);
@@ -671,12 +676,13 @@ impl Editor {
     }
 
     fn jump(&mut self, caret: CursorPath) -> bool {
+        let keep = self.kept_anchor();
         self.last = Last::Other;
         self.selected = None;
-        self.anchor = None;
         let changed = caret != self.caret;
         self.held_trail = None;
         let old = std::mem::replace(&mut self.caret, caret);
+        self.anchor = keep.filter(|a| *a != self.caret);
         self.drop_left_title(&old);
         self.drop_left_call(&old);
         self.label_moved(&old);
@@ -902,6 +908,18 @@ impl Editor {
     /// Pass it to [`Editor::set_anchor`] after the move.
     pub fn anchor(&self) -> CursorPath {
         self.anchor.clone().unwrap_or_else(|| self.caret.clone())
+    }
+
+    /// While `on` (Shift held), caret moves extend the selection from where
+    /// it started (the caret, if there was none) instead of ending it: a
+    /// Shift+move is one command, seen with its selection by everything after.
+    pub fn set_selecting(&mut self, on: bool) {
+        self.selecting = on;
+    }
+
+    /// The anchor a move keeps: while selecting, the selection's other end.
+    fn kept_anchor(&self) -> Option<CursorPath> {
+        self.selecting.then(|| self.anchor())
     }
 
     /// Keep `anchor` as the other end of the selection (none if it is the

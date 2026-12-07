@@ -2498,9 +2498,9 @@ fn figures_and_captions() {
 
 /// Shift + a move: the anchor stays, the caret moves.
 fn select_with(e: &mut Editor, mut moves: impl FnMut(&mut Editor)) {
-    let anchor = e.anchor();
+    e.set_selecting(true);
     moves(e);
-    e.set_anchor(anchor);
+    e.set_selecting(false);
 }
 
 /// A label renamed in its pill: when the caret leaves it, the references
