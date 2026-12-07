@@ -80,7 +80,8 @@ impl DiskCache {
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
+    // Per thread: two compile threads may store the same render.
+    let tmp = path.with_extension(format!("{:?}.tmp", std::thread::current().id()));
     fs::write(&tmp, bytes)?;
     fs::rename(tmp, path)
 }

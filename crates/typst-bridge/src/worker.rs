@@ -1,7 +1,9 @@
-//! Background compilation. One thread owns the [`BridgeWorld`] and compiles
-//! block jobs in order; a newer job for the same block replaces a queued
-//! older one. Results go to a caller-supplied callback, which the GUI uses to
-//! hop back onto its main loop. This crate knows nothing about GTK.
+//! Background compilation. A few threads, each with its own [`BridgeWorld`],
+//! take block jobs from one queue in order (so results may arrive out of
+//! order: each carries its generation); a newer job for the same block
+//! replaces a queued older one. Results go to a caller-supplied callback,
+//! which the GUI uses to hop back onto its main loop. This crate knows
+//! nothing about GTK.
 //!
 //! Renders are cached in memory by source, width and scale; renders of jobs
 //! marked `persist` (diagrams, raw Typst) also on disk.
@@ -11,9 +13,8 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -75,35 +76,60 @@ pub struct CompileResult {
     pub elapsed: Duration,
 }
 
-/// Handle to the compile thread. Dropping it stops the thread.
+/// At most this many compile threads (one fewer than the cores, so the
+/// GUI keeps one): each has its own world (fonts, sources).
+const MAX_THREADS: usize = 4;
+
+/// What the compile threads share.
+struct Shared {
+    queue: Mutex<Queue>,
+    /// Signalled when a job is queued or the worker stops.
+    ready: Condvar,
+    cache: Mutex<HashMap<u64, Cached>>,
+    disk: Option<DiskCache>,
+    compiles: AtomicUsize,
+}
+
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<(u64, CompileJob)>,
+    stopped: bool,
+}
+
+/// Handle to the compile threads. Dropping it stops them.
 pub struct Worker {
-    tx: Sender<(u64, CompileJob)>,
-    compiles: Arc<AtomicUsize>,
+    shared: Arc<Shared>,
 }
 
 impl Worker {
-    /// Start the compile thread. `disk_cache` is a directory for persisted
+    /// Start the compile threads. `disk_cache` is a directory for persisted
     /// renders (`None`: memory only).
     pub fn spawn(
         disk_cache: Option<PathBuf>,
-        deliver: impl Fn(CompileResult) + Send + 'static,
+        deliver: impl Fn(CompileResult) + Send + Sync + 'static,
     ) -> Self {
-        let (tx, rx) = mpsc::channel();
-        let compiles = Arc::new(AtomicUsize::new(0));
-        let counter = compiles.clone();
-        thread::Builder::new()
-            .name("typst-compile".into())
-            .spawn(move || {
-                let disk = disk_cache.and_then(DiskCache::open);
-                run(rx, disk, counter, deliver)
-            })
-            .expect("spawn compile thread");
-        Self { tx, compiles }
+        let shared = Arc::new(Shared {
+            queue: Mutex::default(),
+            ready: Condvar::new(),
+            cache: Mutex::default(),
+            disk: disk_cache.and_then(DiskCache::open),
+            compiles: AtomicUsize::new(0),
+        });
+        let deliver = Arc::new(deliver);
+        let cores = thread::available_parallelism().map_or(2, |n| n.get());
+        for i in 0..(cores - 1).clamp(1, MAX_THREADS) {
+            let (shared, deliver) = (shared.clone(), deliver.clone());
+            thread::Builder::new()
+                .name(format!("typst-compile-{i}"))
+                .spawn(move || run(&shared, &*deliver))
+                .expect("spawn compile thread");
+        }
+        Self { shared }
     }
 
     /// Number of actual compiles so far (cache hits do not count).
     pub fn compiles(&self) -> usize {
-        self.compiles.load(Ordering::Relaxed)
+        self.shared.compiles.load(Ordering::Relaxed)
     }
 
     pub fn submit(&self, job: CompileJob) {
@@ -114,8 +140,16 @@ impl Worker {
     /// its result carries the owner back, and only that owner's queued job
     /// for the same block is replaced.
     pub fn submit_as(&self, owner: u64, job: CompileJob) {
-        // The thread only exits when this handle is dropped.
-        let _ = self.tx.send((owner, job));
+        let mut queue = self.shared.queue.lock().unwrap();
+        enqueue(&mut queue.jobs, (owner, job));
+        self.shared.ready.notify_one();
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.shared.queue.lock().unwrap().stopped = true;
+        self.shared.ready.notify_all();
     }
 }
 
@@ -156,27 +190,22 @@ fn enqueue(queue: &mut VecDeque<(u64, CompileJob)>, (owner, job): (u64, CompileJ
     }
 }
 
-fn run(
-    rx: Receiver<(u64, CompileJob)>,
-    disk: Option<DiskCache>,
-    compiles: Arc<AtomicUsize>,
-    deliver: impl Fn(CompileResult),
-) {
+/// One compile thread: the next queued job, until the worker stops.
+fn run(shared: &Shared, deliver: &dyn Fn(CompileResult)) {
     let mut world = BridgeWorld::new();
-    let mut cache: HashMap<u64, Cached> = HashMap::new();
-    let mut queue = VecDeque::new();
+    let disk = &shared.disk;
     loop {
-        if queue.is_empty() {
-            match rx.recv() {
-                Ok(job) => queue.push_back(job),
-                Err(_) => return,
+        let (owner, job) = {
+            let mut queue = shared.queue.lock().unwrap();
+            loop {
+                if queue.stopped {
+                    return;
+                }
+                if let Some(job) = queue.jobs.pop_front() {
+                    break job;
+                }
+                queue = shared.ready.wait(queue).unwrap();
             }
-        }
-        while let Ok(job) = rx.try_recv() {
-            enqueue(&mut queue, job);
-        }
-        let Some((owner, job)) = queue.pop_front() else {
-            continue;
         };
 
         let key = cache_key(&job);
@@ -188,13 +217,19 @@ fn run(
             let (raster, raw) = disk.load(key)?;
             Some((Arc::new(raster), Arc::new(raw)))
         };
-        let outcome = match cache.get(&key) {
-            Some(c) => Ok((c.raster.clone(), c.raw.clone())),
+        let hit = shared
+            .cache
+            .lock()
+            .unwrap()
+            .get(&key)
+            .map(|c| (c.raster.clone(), c.raw.clone()));
+        let outcome = match hit {
+            Some(hit) => Ok(hit),
             None => {
                 let result = match on_disk() {
                     Some(hit) => Ok(hit),
                     None => {
-                        compiles.fetch_add(1, Ordering::Relaxed);
+                        shared.compiles.fetch_add(1, Ordering::Relaxed);
                         let result =
                             catch_unwind(AssertUnwindSafe(|| compile_job(&mut world, &job)))
                                 .unwrap_or_else(|_| {
@@ -217,6 +252,7 @@ fn run(
                     if job.transient {
                         return;
                     }
+                    let mut cache = shared.cache.lock().unwrap();
                     if cache.len() >= CACHE_CAPACITY {
                         cache.clear();
                     }
@@ -246,7 +282,7 @@ fn run(
             elapsed,
         });
 
-        if queue.is_empty() {
+        if shared.queue.lock().unwrap().jobs.is_empty() {
             // Drop memoized results that haven't been used for a while.
             typst::comemo::evict(30);
         }
@@ -291,6 +327,7 @@ mod tests {
     use super::*;
     use crate::serialize_block;
     use model::Document;
+    use std::sync::mpsc;
 
     fn job(block: NodeId, generation: u64, snippet: &str) -> CompileJob {
         CompileJob {
