@@ -15,9 +15,6 @@
 //! - Inline call: `Index(i), Body` descends into the body of inline call
 //!   `i`, addressed like a paragraph's inlines (`[Index(1), Body, Index(0)]`
 //!   is the first text of the paragraph's first call).
-//! - Label: `[Label]` in a labelable block, `offset` counts chars of its
-//!   label (the pill beside the page). Not in the ←/→ order: a click on
-//!   the pill enters it.
 //! - Row path: pairs `Index(k), <child>` descending into node `k`'s child row
 //!   (`Num`, `Den`, `Base`, `Sup`, `Sub`, `Arg(i)`); `offset` is a position `0..=len`
 //!   between the row's nodes.
@@ -46,8 +43,6 @@ pub enum Step {
     Arg(usize),
     /// The body of an inline call (`*bold*`, `#cl[…]`).
     Body,
-    /// The label of a block (`[Label]`).
-    Label,
     /// The options of a math call (`size: 55%`), in its tab.
     Opts,
     /// The chars of a code atom (`sym.dagger`) or text (`"if"`) in a
@@ -66,7 +61,6 @@ impl Step {
             Step::Sub => "subscript",
             Step::Arg(_) => "argument",
             Step::Body => "body",
-            Step::Label => "label",
             Step::Opts => "options",
             Step::Chars => "text",
         }
@@ -99,11 +93,6 @@ pub enum Target<'a> {
     Edge {
         block: &'a BlockNode,
     },
-    /// The label of a block.
-    Label {
-        block: &'a BlockNode,
-        text: &'a str,
-    },
     /// The options of a math call or a picture (`id`: the node or block).
     Opts {
         id: NodeId,
@@ -122,7 +111,6 @@ impl Target<'_> {
         match self {
             Target::Text { text, .. }
             | Target::Raw { text, .. }
-            | Target::Label { text, .. }
             | Target::Opts { text, .. }
             | Target::Chars { text, .. } => text.chars().count(),
             Target::Row { row } => row.nodes.len(),
@@ -201,12 +189,6 @@ impl Document {
     /// Resolve the container of a path in `block`. On failure returns the
     /// length of the longest valid prefix that leads to a container (or 0).
     pub fn walk<'a>(&'a self, block: &'a BlockNode, path: &[Step]) -> Result<Target<'a>, usize> {
-        if path == [Step::Label] && block.kind.labelable() {
-            return Ok(Target::Label {
-                block,
-                text: &block.label,
-            });
-        }
         match &block.kind {
             Block::Env { .. } if path.is_empty() => Ok(Target::Edge { block }),
             Block::Paragraph(inlines)
@@ -474,13 +456,6 @@ impl Document {
             label: block.label(),
             path_len: 0,
         }];
-        if cursor.path == [Step::Label] {
-            crumbs.push(Crumb {
-                label: "label",
-                path_len: 0,
-            });
-            return crumbs;
-        }
         let mut path = &cursor.path[..];
         let mut consumed = 0;
         let mut row = match &block.kind {

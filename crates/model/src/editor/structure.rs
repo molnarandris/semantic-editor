@@ -83,9 +83,6 @@ impl Editor {
         {
             return self.leave_block(place);
         }
-        if self.label_pos().is_some() {
-            return self.leave_label();
-        }
         if self.opts_pos().is_some() {
             return self.leave_opts();
         }
@@ -129,9 +126,6 @@ impl Editor {
         }
         self.anchor = None;
         self.selected = None;
-        if self.label_pos().is_some() {
-            return self.leave_label();
-        }
         if self.opts_pos().is_some() {
             return self.leave_opts();
         }

@@ -25,14 +25,14 @@ impl Editor {
         next.is_some_and(|c| self.jump(c))
     }
 
-    /// The offset and length of the options tab or label the caret is in:
-    /// fields beside the content, which ←/→ do not enter or leave.
+    /// The offset and length of the options tab the caret is in: a field
+    /// beside the content, which ←/→ do not enter or leave.
     fn field_pos(&self) -> Option<(usize, usize)> {
-        let (_, offset, len) = self.opts_pos().or_else(|| self.label_pos())?;
+        let (_, offset, len) = self.opts_pos()?;
         Some((offset, len))
     }
 
-    /// Home/End in an options tab or label: the start or end of its text.
+    /// Home/End in an options tab: the start or end of its text.
     pub fn tab_edge(&self, end: bool) -> Option<CursorPath> {
         let (_, len) = self.field_pos()?;
         let mut c = self.caret.clone();
@@ -40,7 +40,7 @@ impl Editor {
         Some(c)
     }
 
-    /// ←/→ in an options tab or label: through its text, never out of it.
+    /// ←/→ in an options tab: through its text, never out of it.
     fn tab_to(&mut self, offset: usize) -> bool {
         let mut c = self.caret.clone();
         c.offset = offset;
@@ -103,10 +103,6 @@ impl Editor {
     /// the column. `None` means
     /// move by lines.
     pub fn vertical_target(&self, down: bool) -> Option<CursorPath> {
-        // In a label: back to the end of its block.
-        if self.label_pos().is_some() {
-            return Some(self.label_exit());
-        }
         // In an options tab: ↓ into the call, ↑ stays.
         if self.opts_pos().is_some() {
             if !down {

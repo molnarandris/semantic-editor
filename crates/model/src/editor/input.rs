@@ -125,9 +125,6 @@ impl Editor {
         if self.raw_pos().is_some() {
             return self.raw_char(c);
         }
-        if self.label_pos().is_some() {
-            return self.label_char(c);
-        }
         if self.opts_pos().is_some() {
             return self.opts_char(c);
         }
@@ -688,27 +685,6 @@ impl Editor {
         self.commit(vec![op], after, Last::Typing { space: false })
     }
 
-    /// Typing in a label: the chars Typst allows in one; space leaves it.
-    fn label_char(&mut self, c: char) -> bool {
-        self.selected = None;
-        let Some((block, offset, _)) = self.label_pos() else {
-            return false;
-        };
-        if c == ' ' {
-            return self.leave_label();
-        }
-        if !is_label_char(c) {
-            return false;
-        }
-        let op = Op::Insert {
-            seq: Seq::Label(block),
-            index: offset,
-            items: Items::Text(c.into()),
-        };
-        let after = cursor(block, vec![Step::Label], offset + 1);
-        self.commit(vec![op], after, Last::Typing { space: false })
-    }
-
     /// Set the label of `block` (a labelable one) to `label` (empty: none),
     /// as the label pop-up does: references to the old name follow, in the
     /// same undo step. False if nothing changed or `label` has chars Typst
@@ -749,35 +725,6 @@ impl Editor {
         }
         self.rename_refs(block, &before);
         true
-    }
-
-    /// Put the caret at the end of the label of the block it is in (or of
-    /// the environment around it), as a click on the label's pill does.
-    pub fn enter_label(&mut self) -> bool {
-        let Some(block) = self.label_focus() else {
-            return false;
-        };
-        let len = self.doc.block(block).map_or(0, |b| b.label.chars().count());
-        self.jump(cursor(block, vec![Step::Label], len))
-    }
-
-    /// Leave the label the caret is in: to the end of its block (an
-    /// environment's: just after it).
-    pub(super) fn leave_label(&mut self) -> bool {
-        self.label_pos().is_some() && self.jump(self.label_exit())
-    }
-
-    /// Where the caret goes from the label it is in: the last position of
-    /// its block, or just after it for an environment.
-    pub(super) fn label_exit(&self) -> CursorPath {
-        let c = &self.caret;
-        if self.doc.is_env(c.block) {
-            return cursor(c.block, vec![], 1);
-        }
-        match self.doc.block(c.block) {
-            Some(block) => self.doc.end_of(block),
-            None => c.clone(),
-        }
     }
 
     /// Typing in a math call's options tab: every char is kept as typed

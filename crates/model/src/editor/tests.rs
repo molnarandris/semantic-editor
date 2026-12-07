@@ -2129,43 +2129,34 @@ fn dashes_spaces_and_line_breaks() {
     assert_eq!(row.nodes[1].kind, MathKind::Linebreak);
 }
 
-/// Put the caret at the end of the label of the block it is in (or of the
-/// environment around it), as a click on the pill does.
-fn into_label(e: &mut Editor) {
-    assert!(e.enter_label());
+/// Label the caret's block (or the environment around it), as the label
+/// pop-up does; the caret goes to its end (just after an environment).
+fn label_here(e: &mut Editor, name: &str) {
+    let block = e.label_focus().expect("a labelable block");
+    assert!(e.set_label(block, name));
+    let end = match e.doc().is_env(block) {
+        true => CursorPath {
+            block,
+            path: vec![],
+            offset: 1,
+        },
+        false => e.doc().end_of(e.doc().block(block).unwrap()),
+    };
+    e.set_caret(end);
 }
 
+/// Headings, display formulas and environments have labels (an
+/// environment's when the caret is inside it); paragraphs have none.
 #[test]
 fn block_labels() {
+    let label = |e: &Editor, b: usize| e.doc().blocks[b].label.clone();
     let mut e = Editor::default();
     e.insert_text("= Intro");
-    // → at the end of the heading does not enter its label; a click does.
-    assert!(!e.move_right());
-    into_label(&mut e);
-    e.insert_text("sec:<in>tro");
-    let label = |e: &Editor, b: usize| e.doc().blocks[b].label.clone();
-    assert_eq!(label(&e, 0), "sec:intro", "only label chars");
-    // ←/→ stay in it, Home/End go to its ends.
-    assert!(!e.move_right());
-    assert!(e.move_left());
-    assert_eq!(e.tab_edge(true).map(|c| c.offset), Some(9));
-    // Space leaves it, to the end of the heading.
-    e.insert_text(" ");
-    assert_eq!(e.caret(), &e.doc().end_of(&e.doc().blocks[0]));
-    into_label(&mut e);
-    e.backspace();
-    e.backspace();
-    e.backspace();
-    e.backspace();
-    e.backspace();
-    e.backspace();
+    label_here(&mut e, "sec");
     assert_eq!(label(&e, 0), "sec");
-    // Enter leaves it too; a display formula and an environment have one.
     e.enter();
     e.insert_text("$$x");
-    into_label(&mut e);
-    e.insert_text("eq");
-    e.escape();
+    label_here(&mut e, "eq");
     let display = e
         .doc()
         .blocks
@@ -2173,19 +2164,12 @@ fn block_labels() {
         .position(|b| matches!(b.kind, Block::DisplayMath(_)))
         .unwrap();
     assert_eq!(label(&e, display), "eq");
-    // Paragraphs have none: → goes on.
     let mut e = Editor::default();
     e.insert_text("a");
-    assert!(!e.move_right());
-    // An environment's label: the environment stays outlined, and leaving
-    // goes just after it.
+    assert_eq!(e.label_focus(), None);
     let mut e = Editor::default();
     e.insert_text("#lemma x");
-    into_label(&mut e);
-    assert_eq!(e.env_focus(), Some((e.caret().block, true)));
-    e.insert_text("l1");
-    assert!(e.escape());
-    assert_eq!((e.caret().path.clone(), e.caret().offset), (vec![], 1));
+    label_here(&mut e, "l1");
     assert_eq!(texts(&e), ["#lemma[x]"]);
     assert_eq!(label(&e, 0), "l1");
     while e.undo() {}
@@ -2331,14 +2315,10 @@ fn references_by_number_to_the_paper() {
 fn following_references() {
     let mut e = Editor::default();
     e.insert_text("= Intro");
-    into_label(&mut e);
-    e.insert_text("sec");
-    e.enter();
+    label_here(&mut e, "sec");
     e.enter();
     e.insert_text("#lemma x");
-    into_label(&mut e);
-    e.insert_text("lem");
-    e.escape();
+    label_here(&mut e, "lem");
     e.insert_text("See @sec and @lem. ");
     let here = e.caret().clone();
     // The reference's id, as a click finds it.
@@ -2501,42 +2481,6 @@ fn select_with(e: &mut Editor, mut moves: impl FnMut(&mut Editor)) {
     e.set_selecting(true);
     moves(e);
     e.set_selecting(false);
-}
-
-/// A label renamed in its pill: when the caret leaves it, the references
-/// to the old name follow, undone with the last typing.
-#[test]
-fn renaming_a_label_renames_its_references() {
-    let mut d = Document::empty();
-    let y = d.ident("y");
-    let mut disp = d.display(vec![y]);
-    disp.label = "eq:a".into();
-    let (t1, r, t2) = (d.text("see "), d.reference("eq:a"), d.text(" and"));
-    let r2 = d.reference("other");
-    let t3 = d.text("");
-    let p = d.paragraph(vec![t1, r, t2, r2, t3]);
-    d.blocks = vec![disp, p];
-    let mut e = Editor::new(d);
-    let para_end = e.doc().end_of(&e.doc().blocks[1]);
-    e.set_caret(e.doc().start_of(&e.doc().blocks[0]));
-    assert!(e.enter_label());
-    e.backspace();
-    e.insert_text("b");
-    assert_eq!(e.doc().blocks[0].label, "eq:b");
-    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}", "not while typing");
-    e.set_caret(para_end.clone());
-    assert_eq!(texts(&e)[1], "see @{eq:b} and@{other}");
-    e.doc().check_invariants().unwrap();
-    assert!(e.undo()); // the typed `b`, with the renaming
-    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
-    assert!(e.undo()); // the deleted `b`
-    assert_eq!(e.doc().blocks[0].label, "eq:a");
-    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
-    // Into the label and out again, unchanged: nothing happens.
-    e.set_caret(e.doc().start_of(&e.doc().blocks[0]));
-    assert!(e.enter_label());
-    e.set_caret(para_end.clone());
-    assert_eq!(texts(&e)[1], "see @{eq:a} and@{other}");
 }
 
 /// The label pop-up: a label set at once, its references following in the

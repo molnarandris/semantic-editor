@@ -40,7 +40,6 @@ impl Editor {
                 };
                 let seq = match self.doc.walk(b, &path) {
                     Ok(Target::Text { inline, .. }) => Seq::Text(inline.id),
-                    Ok(Target::Label { block, .. }) => Seq::Label(block.id),
                     Ok(Target::Opts { id, .. }) => Seq::Opts(id),
                     Ok(Target::Chars { id, .. }) => Seq::Text(id),
                     // Raw Typst (its start to its end): the block goes.
@@ -421,18 +420,6 @@ impl Editor {
         }
         if let Some(block) = self.source_block().or_else(|| self.edge_env()) {
             return self.select(Selected::Block { block });
-        }
-        if let Some((block, offset, _)) = self.label_pos() {
-            if offset == 0 {
-                return self.move_left();
-            }
-            let op = Op::Delete {
-                seq: Seq::Label(block),
-                index: offset - 1,
-                count: 1,
-            };
-            let after = cursor(block, vec![Step::Label], offset - 1);
-            return self.commit(vec![op], after, Last::Deleting);
         }
         if let Some((node, offset, _)) = self.opts_pos() {
             if offset == 0 {
@@ -852,18 +839,6 @@ impl Editor {
         }
         if let Some(block) = self.source_block().or_else(|| self.edge_env()) {
             return self.select(Selected::Block { block });
-        }
-        if let Some((block, offset, len)) = self.label_pos() {
-            if offset == len {
-                return self.move_right();
-            }
-            let op = Op::Delete {
-                seq: Seq::Label(block),
-                index: offset,
-                count: 1,
-            };
-            let after = self.caret.clone();
-            return self.commit(vec![op], after, Last::Deleting);
         }
         if let Some((node, offset, len)) = self.opts_pos() {
             if offset == len {

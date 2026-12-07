@@ -151,9 +151,6 @@ pub struct Editor {
     /// Shift is held: a move extends the selection instead of ending it
     /// (see [`Self::set_selecting`]).
     selecting: bool,
-    /// The label the caret is in and its name when the caret came in: when
-    /// the caret leaves it renamed, references follow.
-    label_start: Option<(NodeId, String)>,
     /// Every numbered block's number as last rendered ("3", "2.1"), for
     /// references by number (`@Eq. 26`); set by the widget.
     numbers: HashMap<NodeId, String>,
@@ -359,7 +356,6 @@ impl Editor {
             back: vec![],
             anchor: None,
             selecting: false,
-            label_start: None,
             numbers: HashMap::new(),
             outside_numbers: vec![],
             variant: None,
@@ -485,7 +481,6 @@ impl Editor {
         self.held_trail = None;
         self.drop_left_title(&old);
         self.drop_left_call(&old);
-        self.label_moved(&old);
     }
 
     /// How many edits were applied (see [`History::edits`]).
@@ -548,16 +543,6 @@ impl Editor {
     /// The caret's position in inline code (`` `…` ``).
     fn raw_pos(&self) -> Option<TextPos<'_>> {
         self.pos_in(true)
-    }
-
-    /// The caret's block, offset and label length when it is in a label.
-    fn label_pos(&self) -> Option<(NodeId, usize, usize)> {
-        match self.doc.resolve(&self.caret)? {
-            Target::Label { block, text } => {
-                Some((block.id, self.caret.offset, text.chars().count()))
-            }
-            _ => None,
-        }
     }
 
     /// The call's node id, the offset and the options' length when the
@@ -685,7 +670,6 @@ impl Editor {
         self.anchor = keep.filter(|a| *a != self.caret);
         self.drop_left_title(&old);
         self.drop_left_call(&old);
-        self.label_moved(&old);
         changed
     }
 
@@ -695,7 +679,7 @@ impl Editor {
     /// in it).
     fn title_env(&self) -> Option<NodeId> {
         let block = self.doc.block(self.caret.block)?;
-        let in_title = !self.caret.path.is_empty() && self.caret.path != [Step::Label];
+        let in_title = !self.caret.path.is_empty();
         (matches!(block.kind, Block::Env { .. }) && in_title).then_some(block.id)
     }
 
@@ -760,7 +744,7 @@ impl Editor {
     /// After the caret moved from `old`: if `old` was in an empty title and
     /// the caret is no longer in it, remove the title (its own undo step).
     fn drop_left_title(&mut self, old: &CursorPath) {
-        let in_title = |c: &CursorPath| !c.path.is_empty() && c.path != [Step::Label];
+        let in_title = |c: &CursorPath| !c.path.is_empty();
         let still_in = old.block == self.caret.block && in_title(&self.caret);
         if !in_title(old) || still_in {
             return;
@@ -782,26 +766,6 @@ impl Editor {
             .is_ok()
         {
             self.caret = self.doc.fix_cursor(&after);
-        }
-    }
-
-    /// After the caret moved from `old`: entering a label notes its name;
-    /// leaving it renamed (from one name to another) renames the
-    /// references to it, in the same undo step as the typing.
-    fn label_moved(&mut self, old: &CursorPath) {
-        let label_of = |c: &CursorPath| (c.path == [Step::Label]).then_some(c.block);
-        let (was, now) = (label_of(old), label_of(&self.caret));
-        if was == now {
-            return;
-        }
-        if let Some((block, before)) = self.label_start.take()
-            && was == Some(block)
-        {
-            self.rename_refs(block, &before);
-        }
-        if let Some(block) = now {
-            let name = self.doc.block(block).map(|b| b.label.clone());
-            self.label_start = name.map(|n| (block, n));
         }
     }
 
@@ -1229,8 +1193,7 @@ impl Editor {
                         Fragment::Inlines(vec![d.text(&chars(text, start, end))])
                     }
                     Target::Raw { block, .. } => Fragment::Blocks(vec![block.clone()]),
-                    Target::Label { text, .. }
-                    | Target::Opts { text, .. }
+                    Target::Opts { text, .. }
                     | Target::Chars { text, .. } => Fragment::Plain(chars(text, start, end)),
                     _ => return None,
                 }
@@ -1613,9 +1576,6 @@ impl Editor {
             (None, None) if self.next_to_ref() => {
                 "reference · Ctrl+click → go to its target, Alt+← → back · Backspace → select it"
             }
-            (None, None) if self.label_pos().is_some() => {
-                "label (letters, digits, - _ . :) · Enter, space or Esc → leave"
-            }
             (None, None) if self.opts_pos().is_some() => {
                 "options, as Typst code (size: 80%) · Enter or Esc → leave"
             }
@@ -1664,9 +1624,6 @@ impl Editor {
         }
         if let Some(env) = self.title_env() {
             return Some((env, true));
-        }
-        if self.caret.path == [Step::Label] && self.doc.is_env(self.caret.block) {
-            return Some((self.caret.block, true));
         }
         let parent = self.doc.place(self.caret.block)?.parent?;
         Some((self.doc.env_around(parent)?, true))
@@ -1801,9 +1758,8 @@ impl Editor {
         false
     }
 
-    /// The block whose label pill shows (as "+ label" when it has none):
-    /// the caret's block if it can have a label, else the innermost
-    /// environment around it.
+    /// The block a label at the caret would be for: the caret's block if
+    /// it can have a label, else the innermost environment around it.
     pub fn label_focus(&self) -> Option<NodeId> {
         let block = self.doc.block(self.caret.block)?;
         if block.kind.labelable() {
