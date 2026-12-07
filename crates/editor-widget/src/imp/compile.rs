@@ -535,9 +535,10 @@ impl SemEditor {
                     if latest && !blamed {
                         let generation = self.generation.get() + 1;
                         self.generation.set(generation);
+                        // The old picture stays until the error box comes
+                        // (`on_broken_result`): the block does not collapse
+                        // to a line, moving everything below it.
                         view.broken = Some(generation);
-                        view.texture = None;
-                        view.layout = None;
                         self.submit(CompileJob {
                             block: NodeId(view.id.0 | BROKEN_BIT),
                             generation,
@@ -588,7 +589,9 @@ impl SemEditor {
             doc.top_index(ed.caret().block).map(|i| doc.blocks[i].id)
         };
         if caret_view == Some(result.block) {
-            if self.reveal.take() {
+            // A failed block has no caret positions to show (they are all
+            // at its top): no scrolling to them.
+            if self.reveal.take() && self.broken_caret_block().is_none() {
                 self.reveal_caret();
             }
             self.update_im_location();
