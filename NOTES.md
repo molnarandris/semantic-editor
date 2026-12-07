@@ -188,6 +188,13 @@ Learned the hard way (blurry text that Typesetter did not have):
   the PDF: the user's choice (2026-12-07) over lines that rewrap with the window. A
   rewrap compiled every block again: on a sidebar sliding open at load it was 253 of
   826 compiles for a 446-block paper. Zoom still renders again (new resolution).
+- **Renders keep the view in place** (`scroll_anchor`/`keep_in_place`): when a render
+  changes heights, the scroll moves so that the caret's block (or the block at the
+  window's top, if the caret is out of view) stays where it was on screen. Only the
+  user's own moves scroll to the caret. Before this, blocks that shrank above the caret
+  put the caret "above the window", and the caret was scrolled to the top. A block that
+  fails as a whole keeps its old picture until its error box comes; it used to collapse
+  to one line first.
 
 - **Per-block compiles with chained state**, not whole-document compiles: typing
   costs one small compile; the prefix/suffix machinery above makes counters,
