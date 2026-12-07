@@ -128,8 +128,8 @@ impl Window {
             ("document-edit-symbolic", "Add Remark", "win.add-remark"),
             ("chat-message-new-symbolic", "Ask Claude", "win.ask-claude"),
         ]);
+        // Sideways too: the paper keeps its width in a narrow window.
         let scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .hexpand(true)
             .child(&editor)

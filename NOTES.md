@@ -180,6 +180,11 @@ Learned the hard way (blurry text that Typesetter did not have):
 
 ## Decisions (and why)
 
+- **The paper has a fixed width** (460 pt, scrolled sideways in a narrow window), as in
+  the PDF: the user's choice (2026-12-07) over lines that rewrap with the window. A
+  rewrap compiled every block again: on a sidebar sliding open at load it was 253 of
+  826 compiles for a 446-block paper. Zoom still renders again (new resolution).
+
 - **Per-block compiles with chained state**, not whole-document compiles: typing
   costs one small compile; the prefix/suffix machinery above makes counters,
   references and citations right.
