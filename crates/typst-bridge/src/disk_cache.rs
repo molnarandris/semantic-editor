@@ -4,6 +4,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
+use std::thread;
 use std::time::SystemTime;
 
 use crate::compile::Raster;
@@ -14,6 +17,9 @@ const MAX_BYTES: u64 = 300 << 20;
 
 pub struct DiskCache {
     dir: PathBuf,
+    /// To the thread that writes renders (PNG encoding is slow: on the
+    /// compile threads it made a paper's first open 1.7 s longer).
+    writer: Sender<(u64, Arc<Raster>, Arc<RawLayout>)>,
 }
 
 impl DiskCache {
@@ -21,14 +27,22 @@ impl DiskCache {
     pub fn open(dir: impl Into<PathBuf>) -> Option<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir).ok()?;
-        let cache = Self { dir };
-        cache.prune();
-        Some(cache)
+        prune(&dir);
+        let (writer, renders) = mpsc::channel::<(u64, Arc<Raster>, Arc<RawLayout>)>();
+        let to = dir.clone();
+        thread::Builder::new()
+            .name("render-cache-writer".into())
+            .spawn(move || {
+                for (key, raster, layout) in renders {
+                    write(&to, key, &raster, &layout);
+                }
+            })
+            .ok()?;
+        Some(Self { dir, writer })
     }
 
     fn paths(&self, key: u64) -> (PathBuf, PathBuf) {
-        let base = self.dir.join(format!("{key:016x}"));
-        (base.with_extension("png"), base.with_extension("json"))
+        paths(&self.dir, key)
     }
 
     pub fn load(&self, key: u64) -> Option<(Raster, RawLayout)> {
@@ -51,51 +65,60 @@ impl DiskCache {
         Some((raster, layout))
     }
 
-    /// Store a render. Failures (full disk, …) are ignored: it is a cache.
-    pub fn store(&self, key: u64, raster: &Raster, layout: &RawLayout) {
-        let Some(size) = tiny_skia::IntSize::from_wh(raster.width, raster.height) else {
-            return;
-        };
-        let Some(pixmap) = tiny_skia::Pixmap::from_vec(raster.data.clone(), size) else {
-            return;
-        };
-        let (Ok(png), Ok(json)) = (pixmap.encode_png(), serde_json::to_vec(layout)) else {
-            return;
-        };
-        let (png_path, json_path) = self.paths(key);
-        // The layout is written last and read first, so a half-written
-        // entry is never used.
-        let _ = write_atomically(&png_path, &png).and_then(|_| write_atomically(&json_path, &json));
+    /// Store a render, on the writer thread. Failures (full disk, …) are
+    /// ignored: it is a cache.
+    pub fn store(&self, key: u64, raster: Arc<Raster>, layout: Arc<RawLayout>) {
+        let _ = self.writer.send((key, raster, layout));
     }
+}
 
-    /// Remove the least recently used files beyond [`MAX_BYTES`]
-    /// (renders of deleted or changed papers are never used again).
-    fn prune(&self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
-            .flatten()
-            .filter_map(|e| {
-                let meta = e.metadata().ok()?;
-                Some((meta.modified().ok()?, meta.len(), e.path()))
-            })
-            .collect();
-        let mut size: u64 = files.iter().map(|(_, len, _)| len).sum();
-        files.sort();
-        for (_, len, path) in &files {
-            if size <= MAX_BYTES {
-                break;
-            }
-            let _ = fs::remove_file(path);
-            size -= len;
+fn paths(dir: &Path, key: u64) -> (PathBuf, PathBuf) {
+    let base = dir.join(format!("{key:016x}"));
+    (base.with_extension("png"), base.with_extension("json"))
+}
+
+fn write(dir: &Path, key: u64, raster: &Raster, layout: &RawLayout) {
+    let Some(size) = tiny_skia::IntSize::from_wh(raster.width, raster.height) else {
+        return;
+    };
+    let Some(pixmap) = tiny_skia::Pixmap::from_vec(raster.data.clone(), size) else {
+        return;
+    };
+    let (Ok(png), Ok(json)) = (pixmap.encode_png(), serde_json::to_vec(layout)) else {
+        return;
+    };
+    let (png_path, json_path) = paths(dir, key);
+    // The layout is written last and read first, so a half-written
+    // entry is never used.
+    let _ = write_atomically(&png_path, &png).and_then(|_| write_atomically(&json_path, &json));
+}
+
+/// Remove the least recently used files beyond [`MAX_BYTES`]
+/// (renders of deleted or changed papers are never used again).
+fn prune(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), e.path()))
+        })
+        .collect();
+    let mut size: u64 = files.iter().map(|(_, len, _)| len).sum();
+    files.sort();
+    for (_, len, path) in &files {
+        if size <= MAX_BYTES {
+            break;
         }
+        let _ = fs::remove_file(path);
+        size -= len;
     }
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    // Per thread: two compile threads may store the same render.
-    let tmp = path.with_extension(format!("{:?}.tmp", std::thread::current().id()));
+    let tmp = path.with_extension("tmp");
     fs::write(&tmp, bytes)?;
     fs::rename(tmp, path)
 }

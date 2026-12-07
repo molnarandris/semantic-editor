@@ -243,7 +243,7 @@ fn run(shared: &Shared, deliver: &dyn Fn(CompileResult)) {
                         if let (Ok((raster, raw)), Some(disk)) = (&result, &disk)
                             && job.persist
                         {
-                            disk.store(key, raster, raw);
+                            disk.store(key, raster.clone(), raw.clone());
                         }
                         result
                     }
@@ -371,6 +371,18 @@ mod tests {
                 if round == 0 { 1 } else { 0 },
                 "round {round}"
             );
+            // Written on the writer thread: wait for it.
+            let written = || {
+                std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+            };
+            let start = Instant::now();
+            while !written() && start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
         assert_eq!(layouts[0], layouts[1]);
         let _ = std::fs::remove_dir_all(&dir);
