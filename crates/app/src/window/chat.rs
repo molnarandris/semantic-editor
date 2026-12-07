@@ -687,17 +687,21 @@ impl ChatPane {
     }
 
     /// Give the input box the paper's header and labels as now, if they
-    /// changed; its text stays. Called by the window after the
-    /// paper changed, not when the box gets the focus: replacing its
-    /// document on the first click left it without a caret.
+    /// changed, in place: its text and caret stay. Called by the window
+    /// after each block of the paper renders, so also while the user types
+    /// (replacing the box's document then put the caret back at the start).
     pub fn refresh_input(&self) {
         let (header, labels) = self.paper_context();
         let wanted = format!(
             "{header}\n{}",
             typst_bridge::snippet_rule(&self.text_color())
         );
-        if self.input.header() != wanted || *self.input_labels.borrow() != labels {
-            self.set_input(&self.input_text());
+        if self.input.header() != wanted {
+            self.input.set_header(&wanted);
+        }
+        if *self.input_labels.borrow() != labels {
+            self.input.set_outside_labels(labels.clone());
+            *self.input_labels.borrow_mut() = labels;
         }
     }
 
