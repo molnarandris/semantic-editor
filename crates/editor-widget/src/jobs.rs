@@ -55,7 +55,8 @@ pub struct Job {
     pub around: Around,
     pub snippet: String,
     pub map: SpanMap,
-    /// Slow to compile: keep the render on disk too.
+    /// Keep the render on disk too, for the next session: every block but
+    /// the one being typed in (a new render each key) and checks.
     pub persist: bool,
     /// Counter-sensitive blocks: the counters at the start.
     pub start: Option<CounterState>,
@@ -799,7 +800,7 @@ fn block_jobs(
                 around,
                 snippet,
                 map,
-                persist: matches!(block.kind, Block::Diagram(_) | Block::RawTypst(_)),
+                persist: !every && editing != Some(block.id),
                 start,
             });
         }

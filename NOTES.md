@@ -83,7 +83,7 @@ git (the commit messages say what changed and why).
   another paper). A changed end state ripples down one compile at a time, an
   unchanged one stops it. A failed block passes its start state on. Saved label
   targets seed the reference stand-ins the same way. FT (446 blocks, 2026-12-07):
-  first open 573 compiles / 7.4 s, with saved counters 446 / 2.4 s (4 threads). Forced re-renders clear the views' submitted
+  first open 573 compiles / 7.4 s, with saved counters 446 / 2.4 s (4 threads). Every block's render is kept on disk too (`persist`, but not the block being typed in), named by everything it depends on, so it cannot go stale; the cache is capped at 300 MB, least recently used removed. FT reopens in 0.6 s (426 of 446 from disk); its renders are 66 MB, and writing them made the first open 9.1 s. Forced re-renders clear the views' submitted
   snippets rather than passing a flag.
 - Failed pieces: errors come back with their place (`compile_located`, the error's
   span then its trace); the innermost node there is blamed if it is a code piece or
