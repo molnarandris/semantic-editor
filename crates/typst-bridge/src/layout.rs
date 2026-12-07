@@ -87,6 +87,10 @@ pub struct BlockLayout {
     pub boxes: Vec<(NodeId, Rect)>,
     /// Glyph clusters of text inlines, in visual order per line.
     pub glyphs: Vec<GlyphBox>,
+    /// Text Typst made, not the source's (an equation's or heading's
+    /// number, a theorem's "Lemma 3."), merged into runs: the node of the
+    /// element it was made for, or none (a package's text).
+    pub generated: Vec<(Option<NodeId>, Rect)>,
 }
 
 impl BlockLayout {
@@ -119,6 +123,9 @@ struct Walker<'a> {
     marks: Vec<Mark>,
     /// Text glyphs: (source offset, cluster char count, rect, baseline).
     text: Vec<(usize, usize, Rect, f64)>,
+    /// Glyphs of text Typst made: its element's source offset (none for
+    /// another file's text) and rect.
+    generated: Vec<(Option<usize>, Rect)>,
 }
 
 impl Walker<'_> {
@@ -180,8 +187,12 @@ impl Walker<'_> {
                         x += advance;
                         let (span, delta) = glyph.span;
                         let Some((range, leaf)) = self.span_info(span) else {
+                            self.generated.push((None, rect));
                             continue;
                         };
+                        if !leaf {
+                            self.generated.push((Some(range.start), rect));
+                        }
                         // The delta counts chars into source text. Text
                         // Typst generates (an equation's or heading's
                         // number) has the element's span with a delta
@@ -225,6 +236,10 @@ impl Walker<'_> {
     }
 }
 
+/// Largest gap between glyphs of one run of generated text ("Lemma 3."), in
+/// pt: a space.
+const RUN_GAP_PT: f64 = 4.0;
+
 /// Geometry of a compiled block before mapping to nodes: marks are keyed by
 /// byte offset in the snippet. Independent of node ids, so it can be cached
 /// by source text and resolved against any block's span map.
@@ -243,6 +258,10 @@ pub struct RawLayout {
     /// What the labels the block defines point to (see `label_report`).
     #[serde(default)]
     pub(crate) targets: Vec<LabelTarget>,
+    /// Glyphs of text Typst made: (snippet offset of its element, none for
+    /// a package's text; rect).
+    #[serde(default)]
+    generated: Vec<(Option<usize>, Rect)>,
 }
 
 /// Extract the raw geometry of a compiled block page. `snippet_offset` is the
@@ -254,11 +273,18 @@ pub fn raw_layout(world: &BridgeWorld, page: &Page, snippet_offset: usize) -> Ra
         ranges: HashMap::new(),
         marks: vec![],
         text: vec![],
+        generated: vec![],
     };
     // Content coordinates: the page margin is the top-left origin.
     let pad = Abs::pt(BLOCK_PAD_PT);
     walker.frame(frame, Transform::translate(-pad, -pad));
     let local = |offset: usize| offset.checked_sub(snippet_offset);
+    let header_text: Vec<(Option<usize>, Rect)> = walker
+        .text
+        .iter()
+        .filter(|(o, ..)| local(*o).is_none())
+        .map(|&(_, _, r, _)| (None, r))
+        .collect();
     RawLayout {
         width: frame.width().to_pt() - 2.0 * BLOCK_PAD_PT,
         height: frame.height().to_pt() - 2.0 * BLOCK_PAD_PT,
@@ -280,6 +306,14 @@ pub fn raw_layout(world: &BridgeWorld, page: &Page, snippet_offset: usize) -> Ra
             .collect(),
         end_state: None,
         targets: vec![],
+        // What the header made (a theorem's head defined there, even as
+        // its source text) is no element's of the block, as a package's.
+        generated: walker
+            .generated
+            .into_iter()
+            .map(|(o, r)| (o.and_then(local), r))
+            .chain(header_text)
+            .collect(),
     }
 }
 
@@ -313,12 +347,28 @@ impl RawLayout {
                 baseline,
             });
         }
+        // Neighbouring glyphs of one element on a line make one run.
+        let mut generated: Vec<(Option<NodeId>, Rect)> = vec![];
+        for &(offset, rect) in &self.generated {
+            let node = offset.and_then(|o| map.innermost(o));
+            match generated.last_mut() {
+                Some((n, run))
+                    if *n == node
+                        && (run.y - rect.y).abs() < 2.0
+                        && rect.x - (run.x + run.w) < RUN_GAP_PT =>
+                {
+                    *run = run.union(&rect)
+                }
+                _ => generated.push((node, rect)),
+            }
+        }
         BlockLayout {
             width: self.width,
             height: self.height,
             baseline: self.baseline,
             boxes,
             glyphs,
+            generated,
         }
     }
 }
@@ -361,6 +411,53 @@ mod tests {
         // "5 " comes first.
         assert!(l.glyphs[0].rect.x > 5.0, "{:?}", l.glyphs[0].rect);
         assert_eq!(l.glyphs[0].chars, 0..1);
+    }
+
+    /// The numbers Typst makes are kept as runs of generated text, each
+    /// with the block it numbers: "5" before a heading, "(1)" right of a
+    /// formula.
+    #[test]
+    fn numbers_are_generated_text() {
+        let around = |header: &str| Around {
+            header: header.into(),
+            prefix: "#counter(heading).update((4,))\n".into(),
+            ..Around::default()
+        };
+        let render = |block: &model::BlockNode, around: &Around| {
+            let (snippet, map) = serialize_block(block);
+            let mut world = BridgeWorld::new();
+            let (src, offset) = block_document(around, &snippet, 300.0);
+            let doc = compile(&mut world, &src).unwrap();
+            raw_layout(&world, &doc.pages()[0], offset).resolve(&map)
+        };
+        let mut d = Document::empty();
+        let text = d.text("Intro");
+        let heading = d.heading(1, vec![text]);
+        let l = render(&heading, &around(crate::DEFAULT_HEADER));
+        assert_eq!(l.generated.len(), 1, "{:?}", l.generated);
+        let (node, rect) = l.generated[0];
+        assert_eq!(node, Some(heading.id));
+        assert!(rect.x < l.glyphs[0].rect.x, "before the text");
+
+        let x = d.ident("x");
+        let display = d.display(vec![x]);
+        let numbered = "#set math.equation(numbering: \"(1)\")\n";
+        let l = render(&display, &around(numbered));
+        assert_eq!(l.generated.len(), 1, "\"(1)\" is one run: {:?}", l.generated);
+        let (node, rect) = l.generated[0];
+        assert_eq!(node, Some(display.id));
+        assert!(rect.x > 250.0, "at the right: {rect:?}");
+        assert!(render(&display, &around("")).generated.is_empty());
+
+        // A theorem's head made by the header: no element's, at the start.
+        let header = "#let lemma(body) = block[*Lemma 1.* #body]";
+        let lemma = d.env("lemma", vec![]);
+        let l = render(&lemma, &around(header));
+        assert!(
+            l.generated.iter().any(|(n, r)| n.is_none() && r.x < 1.0),
+            "{:?}",
+            l.generated
+        );
     }
 
     /// What another file draws (a package's text, ctheorems' "Proof.") is
