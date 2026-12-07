@@ -495,9 +495,15 @@ impl WidgetImpl for SemEditor {
             true => 0.0,
             false => 2.0 * PAPER_PAD_PT * zoom,
         };
-        let page = ((width as f64 - margins) / zoom)
-            .clamp(MIN_PAGE_WIDTH_PT, MAX_PAGE_WIDTH_PT)
-            .floor();
+        // The paper has a fixed width, as in the PDF: resizing the window
+        // or zooming does not break its lines anew (nor compile them
+        // again). A fitted editor (chat, remark card) fills its space.
+        let page = match self.fit.get() {
+            true => ((width as f64 - margins) / zoom)
+                .clamp(MIN_PAGE_WIDTH_PT, MAX_PAGE_WIDTH_PT)
+                .floor(),
+            false => MAX_PAGE_WIDTH_PT,
+        };
         let ppp = zoom * self.device_scale();
         if page != self.page_width_pt.get() || ppp != self.pixel_per_pt.get() {
             self.page_width_pt.set(page);
@@ -869,7 +875,17 @@ impl SemEditor {
     /// Left edge of the text column in widget coordinates.
     fn page_x(&self, width: f64) -> f64 {
         let zoom = self.zoom.get();
-        ((width - self.page_width_pt.get() * zoom) / 2.0).floor()
+        if self.fit.get() || width >= self.paper_width() {
+            return ((width - self.page_width_pt.get() * zoom) / 2.0).floor();
+        }
+        // Wider than the window: scrolled sideways.
+        let scroll = self.hadjustment.borrow().as_ref().map_or(0.0, |h| h.value());
+        (PAPER_PAD_PT * zoom - scroll).floor()
+    }
+
+    /// The paper's width in widget pixels, its margins included.
+    fn paper_width(&self) -> f64 {
+        (self.page_width_pt.get() + 2.0 * PAPER_PAD_PT) * self.zoom.get()
     }
 
     fn content_height(&self) -> f64 {
@@ -1184,7 +1200,10 @@ impl SemEditor {
             v.configure(value, 0.0, upper, 0.1 * height, 0.9 * height, height);
         }
         if let Some(h) = self.hadjustment.borrow().as_ref() {
-            h.configure(0.0, 0.0, width, 0.1 * width, 0.9 * width, width);
+            // Sideways scrolling when the paper is wider than the window.
+            let upper = self.paper_width().max(width);
+            let value = h.value().clamp(0.0, upper - width);
+            h.configure(value, 0.0, upper, 0.1 * width, 0.9 * width, width);
         }
     }
 }
