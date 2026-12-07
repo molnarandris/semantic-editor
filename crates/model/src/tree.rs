@@ -522,10 +522,12 @@ impl MathKind {
     }
 
     /// The chars the caret goes into: text, or a code atom's source (not a
-    /// space's, which the caret steps over like a symbol).
+    /// space's, which the caret steps over like a symbol, nor one of several
+    /// lines, a diagram: unfolded it took far more room than drawn; it opens
+    /// in the source editor instead).
     pub fn chars(&self) -> Option<&str> {
         match self {
-            MathKind::Code(s) if self.math_space().is_none() => Some(s),
+            MathKind::Code(s) if self.math_space().is_none() && !s.contains('\n') => Some(s),
             MathKind::Text(s) => Some(s),
             _ => None,
         }

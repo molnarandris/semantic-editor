@@ -23,6 +23,11 @@ Items that are Claude's own ideas, not the user's requests, are marked *(idea)*.
 - (idea) Claude's block changes: word differences marked (with D).
 - (idea) ctheorems 2.0.0 restate: `thm-display` and `final: true` not covered.
 - Sidebar buttons look bad (postponed by the user, not important).
+- Code pieces shown as source: "Eventually no code piece should be expanded such that it
+  takes more place than the rendered object … it requires different decisions for
+  different types of code pieces." Done for code of several lines in formulas (stepped
+  over, opened by double click); still unfolding: one-line pieces, and code in text
+  (a several-line one there could not be opened in the source editor yet).
 
 ## Open questions for the user
 

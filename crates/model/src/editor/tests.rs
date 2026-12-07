@@ -1375,6 +1375,25 @@ fn math_spaces_are_stepped_over() {
     assert!(e.hint().starts_with("thin space"), "{}", e.hint());
 }
 
+/// Code of several lines in a formula (a diagram, `#dia({…})`) is stepped
+/// over like a symbol, never opened in place; Ctrl+Enter or a double click
+/// next to it opens it in the source editor.
+#[test]
+fn multi_line_code_is_stepped_over() {
+    let mut d = Document::empty();
+    let (x, dia, y) = (d.ident("x"), d.code("dia({\n  ln(a, b)\n})"), d.ident("y"));
+    let dia_id = dia.id;
+    d.blocks = vec![d.display(vec![x, dia, y])];
+    let mut e = Editor::new(d);
+    let id = e.doc().blocks[0].id;
+    e.set_caret(cursor(id, vec![], 1));
+    assert_eq!(e.source_target(), Some(dia_id), "the atom after the caret");
+    e.move_right();
+    assert_eq!(e.caret(), &cursor(id, vec![], 2));
+    assert_eq!(e.open_code(), None);
+    assert_eq!(e.source_target(), Some(dia_id), "the atom before the caret");
+}
+
 /// Code in a formula is edited in place: ←/→ walk through its source
 /// (open while the caret is in it), typing keeps every char, Backspace
 /// takes chars, Esc leaves it just after; emptied, it goes. Undo works.
