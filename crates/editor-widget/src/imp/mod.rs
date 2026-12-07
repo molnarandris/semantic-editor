@@ -1157,6 +1157,50 @@ impl SemEditor {
         caret::heading_at(&stops, bx, by)
     }
 
+    /// What should stay put on screen while renders change heights: the
+    /// caret's block when it is in view, else the block at the window's
+    /// top. Its index and its top in widget coordinates.
+    pub(super) fn scroll_anchor(&self) -> Option<(usize, f64)> {
+        let tops = self.block_tops();
+        let scroll = self.scroll();
+        let height = self.obj().height() as f64;
+        let caret = {
+            let ed = self.editor.borrow();
+            ed.doc().top_index(ed.caret().block)
+        };
+        let in_view = |i: usize| {
+            let bottom = tops.get(i + 1).copied().unwrap_or(f64::MAX);
+            tops.get(i).is_some_and(|&t| t - scroll < height && bottom - scroll > 0.0)
+        };
+        let index = caret
+            .filter(|&i| in_view(i))
+            .or_else(|| tops.iter().rposition(|&t| t <= scroll))?;
+        Some((index, tops[index] - scroll))
+    }
+
+    /// After a render changed heights: scroll so the anchor (from
+    /// `scroll_anchor`) is where it was, not moved by the blocks above it.
+    pub(super) fn keep_in_place(&self, anchor: Option<(usize, f64)>) {
+        let Some((index, before)) = anchor else {
+            return;
+        };
+        let Some(&top) = self.block_tops().get(index) else {
+            return;
+        };
+        let shift = top - self.scroll() - before;
+        if shift.abs() < 0.5 {
+            return;
+        }
+        // The scroll range for the new heights first, so the new value
+        // is not clamped to the old one.
+        let obj = self.obj();
+        self.configure_adjustments(obj.width() as f64, obj.height() as f64);
+        let adj = self.vadjustment.borrow().clone();
+        if let Some(adj) = adj {
+            adj.set_value(adj.value() + shift);
+        }
+    }
+
     /// Scroll so the caret is visible.
     fn reveal_caret(&self) {
         let Some(r) = self.caret_rect() else {

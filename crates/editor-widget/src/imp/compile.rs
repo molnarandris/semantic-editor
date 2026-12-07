@@ -350,6 +350,7 @@ impl SemEditor {
     /// The error box of a block that failed as a whole arrived.
     fn on_broken_result(&self, result: CompileResult) {
         let id = NodeId(result.block.0 & !BROKEN_BIT);
+        let anchor = self.scroll_anchor();
         {
             let mut views = self.views.borrow_mut();
             let Some(view) = views.iter_mut().find(|v| v.id == id) else {
@@ -366,6 +367,7 @@ impl SemEditor {
             view.layout = Some(rendered.layout);
             view.stops = OnceCell::new();
         }
+        self.keep_in_place(anchor);
         let obj = self.obj();
         obj.queue_resize();
         obj.queue_draw();
@@ -498,6 +500,7 @@ impl SemEditor {
                 .map(|b| &b.kind),
             Some(Block::Heading { .. })
         );
+        let anchor = self.scroll_anchor();
         let (chained, retargeted) = {
             let mut views = self.views.borrow_mut();
             let Some(view) = views.iter_mut().find(|v| v.id == result.block) else {
@@ -564,6 +567,7 @@ impl SemEditor {
             }
             (current || retargeted || blamed, retargeted)
         };
+        self.keep_in_place(anchor);
         if retargeted {
             // For references by number (`@Eq. 26`).
             let numbers = self.block_numbers(&self.editor.borrow());
