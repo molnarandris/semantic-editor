@@ -129,6 +129,9 @@ pub struct ChatPane {
     /// The answers' zoom: the paper's (`set_zoom`).
     zoom: Cell<f64>,
     scroller: gtk::ScrolledWindow,
+    /// The conversation is scrolled to its end, and stays there as answers
+    /// render and grow (after opening, when shown); scrolling up stops it.
+    at_end: Rc<Cell<bool>>,
     empty: gtk::Label,
     /// What the next question is about, above the input box: the paper's
     /// render of it, or its Typst before that is rendered.
@@ -237,6 +240,28 @@ impl ChatPane {
             .vexpand(true)
             .child(&list)
             .build();
+        let at_end = Rc::new(Cell::new(true));
+        let adj = scroller.vadjustment();
+        let end = |adj: &gtk::Adjustment| adj.upper() - adj.page_size();
+        adj.connect_value_changed(glib::clone!(
+            #[strong]
+            at_end,
+            move |adj| at_end.set(adj.value() >= end(adj) - 1.0)
+        ));
+        for property in ["upper", "page-size"] {
+            adj.connect_notify_local(
+                Some(property),
+                glib::clone!(
+                    #[strong]
+                    at_end,
+                    move |adj, _| {
+                        if at_end.get() {
+                            adj.set_value(end(adj));
+                        }
+                    }
+                ),
+            );
+        }
 
         let quote_picture = gtk::Picture::builder()
             .can_shrink(true)
@@ -373,6 +398,7 @@ impl ChatPane {
             labels: RefCell::default(),
             zoom: Cell::new(editor_widget::DEFAULT_ZOOM),
             scroller,
+            at_end,
             empty,
             quote_box,
             attachment: RefCell::default(),
@@ -1696,9 +1722,10 @@ impl ChatPane {
     }
 
     fn scroll_to_end(&self) {
+        // Its growth (the new message laid out) keeps it there.
+        self.at_end.set(true);
         let adj = self.scroller.vadjustment();
-        // After the new message is laid out.
-        glib::idle_add_local_once(move || adj.set_value(adj.upper() - adj.page_size()));
+        adj.set_value(adj.upper() - adj.page_size());
     }
 
     async fn confirm_clear(self: Rc<Self>) {
