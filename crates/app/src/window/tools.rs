@@ -134,6 +134,48 @@ pub fn list() -> Value {
                 "required": ["about", "pairs"],
             },
         },
+        {
+            "name": "list_versions",
+            "description": "The paper's saved versions, newest first: short id, date \
+                and time, message, tags. The paper as open now may have unsaved edits \
+                after the newest.",
+            "inputSchema": none,
+        },
+        {
+            "name": "read_version",
+            "description": "A saved version of the paper, by its id from \
+                list_versions, as Typst like read_paper gives it. A block keeps its id \
+                across versions: block 17 of an old version is block 17 of the paper \
+                now, if it is still there.",
+            "inputSchema": schema(&[("version", "string", "The version's id.")], &["version"]),
+        },
+        {
+            "name": "diff_versions",
+            "description": "The lines of the paper that differ between version `from` \
+                and version `to` (without `to`: the paper as open now, unsaved edits \
+                included), each marked with its block, [block 17], or [header]; - \
+                lines are `from`'s, + lines `to`'s.",
+            "inputSchema": schema(&[
+                ("from", "string", "The older version's id."),
+                ("to", "string", "The newer version's id; leave out for the paper now."),
+            ], &["from"]),
+        },
+        {
+            "name": "propose_restore",
+            "description": "Propose putting blocks `block` to `to` (just `block` \
+                without `to`) back as they were in version `version`: they are \
+                replaced by what lies from `block` to `to` in that version, so \
+                blocks added since in between go and blocks deleted since come \
+                back. Both must be in the paper now and in that version, in one \
+                list. (A block deleted since, to bring back elsewhere: \
+                propose_insert with its text from read_version.) Checked to \
+                compile, then shown in your answer as a card; the author decides.",
+            "inputSchema": schema(&[
+                ("version", "string", "The version's id."),
+                ("block", "integer", "The first block's id."),
+                ("to", "integer", "The last block's id, if several."),
+            ], &["version", "block"]),
+        },
     ])
 }
 
@@ -205,6 +247,71 @@ fn block(args: &Value, name: &str) -> Result<u64, String> {
     args[name]
         .as_u64()
         .ok_or(format!("The tool needs `{name}`, a block id."))
+}
+
+/// A version as list_versions shows it: short id, local time, message, tags.
+fn version_line(v: &crate::history::Version) -> String {
+    let time = gtk::glib::DateTime::from_unix_local(v.time)
+        .ok()
+        .and_then(|t| t.format("%Y-%m-%d %H:%M").ok())
+        .map(|t| t.to_string())
+        .unwrap_or_default();
+    let id = v.id.to_string();
+    let mut line = format!("{} {time} {}", &id[..7], v.message);
+    if !v.tags.is_empty() {
+        line.push_str(&format!(" (tags: {})", v.tags.join(", ")));
+    }
+    line
+}
+
+/// The paper's Typst with block ids (read_paper's) as one line per line of
+/// text, each marked with the block it is in (`[block 17] …`, `[header] …`)
+/// instead of the id comments: a diff of it says where every line is.
+/// Blank lines left out.
+fn marked(paper: &str) -> String {
+    let mut place = String::new();
+    let mut out = String::new();
+    for line in paper.lines() {
+        let trimmed = line.trim();
+        if let Some(id) = trimmed
+            .strip_prefix("/* block ")
+            .and_then(|r| r.strip_suffix(" */"))
+        {
+            place = format!("[block {id}] ");
+        } else if trimmed == "/* header */" {
+            place = "[header] ".into();
+        } else if trimmed == "/* end of header */" {
+            place.clear();
+        } else if !trimmed.is_empty() {
+            out.push_str(&place);
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The Typst of blocks `first` to `last` of `doc` (one list, in this
+/// order), as a change gives them.
+fn old_blocks(doc: &Document, first: u64, last: u64) -> Result<String, String> {
+    let place = |id: u64| {
+        doc.place(model::NodeId(id))
+            .ok_or(format!("There is no block {id} in that version."))
+    };
+    let (a, b) = (place(first)?, place(last)?);
+    if a.parent != b.parent || b.index < a.index {
+        return Err(format!(
+            "Blocks {first} to {last} are not in one list in this order in that version."
+        ));
+    }
+    let list = doc
+        .siblings(a.parent)
+        .ok_or("That version's blocks could not be read.")?;
+    Ok(list[a.index..=b.index]
+        .iter()
+        .map(|b| typst_bridge::serialize_block_styled(b, typst_bridge::Style::Readable).0)
+        .collect::<Vec<_>>()
+        .join("\n\n"))
 }
 
 /// What a tool says when a proposal is shown.
@@ -346,8 +453,78 @@ impl Window {
                 }));
                 Ok(format!("Places found: {}. {SHOWN}", found.join(", ")))
             }
+            "list_versions" => {
+                let versions = self.with_history(|h| h.versions())?;
+                if versions.is_empty() {
+                    return Ok("The paper has no saved versions yet.".into());
+                }
+                Ok(versions
+                    .iter()
+                    .map(version_line)
+                    .collect::<Vec<_>>()
+                    .join("\n"))
+            }
+            "read_version" => {
+                let old = self.version_doc(text(args, "version")?)?;
+                Ok(crate::chat::project_text(&crate::chat::Project::of(&old)))
+            }
+            "diff_versions" => {
+                let paper =
+                    |doc: &Document| marked(&typst_bridge::serialize_document_with_ids(doc));
+                let from = paper(&self.version_doc(text(args, "from")?)?);
+                let to = match args["to"].as_str().filter(|t| !t.trim().is_empty()) {
+                    Some(to) => paper(&self.version_doc(to)?),
+                    None => {
+                        self.apply_block_edit();
+                        paper(&self.editor.document())
+                    }
+                };
+                let diff = crate::history::diff_lines(&from, &to)?;
+                Ok(match diff.is_empty() {
+                    true => "The paper is the same in both.".into(),
+                    false => diff,
+                })
+            }
+            "propose_restore" => {
+                let old = self.version_doc(text(args, "version")?)?;
+                let id = block(args, "block")?;
+                let to = args
+                    .get("to")
+                    .filter(|t| !t.is_null())
+                    .map(|_| block(args, "to"))
+                    .transpose()?;
+                self.check_range(id, to)?;
+                let typst = old_blocks(&old, id, to.unwrap_or(id))?;
+                self.propose(
+                    &typst,
+                    None,
+                    Part::Change {
+                        block: id,
+                        to,
+                        text: typst.clone(),
+                    },
+                )
+                .await
+            }
             _ => Err(format!("There is no tool named {name}.")),
         }
+    }
+
+    /// `f` of the paper's version history.
+    fn with_history<T>(
+        &self,
+        f: impl FnOnce(&crate::history::History) -> Result<T, String>,
+    ) -> Result<T, String> {
+        match self.history.borrow().as_ref() {
+            Some(history) => f(history),
+            None => Err("The paper has no version history.".into()),
+        }
+    }
+
+    /// The document of version `short` (an id from list_versions).
+    fn version_doc(&self, short: &str) -> Result<Document, String> {
+        self.with_history(|h| h.files_at(h.find(short)?))
+            .and_then(crate::file::from_snapshot)
     }
 
     /// A remark's place: block `id` is in the paper, phrase `at` in it.
@@ -435,5 +612,38 @@ impl Window {
             ),
             None => format!("Nothing is selected. The caret is in block {block}."),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lines carry their block (or the header) instead of the id comments;
+    /// blank lines go.
+    #[test]
+    fn lines_marked_with_their_block() {
+        let paper = "#set page()\n/* header */\n#let x = 1\n/* end of header */\n\
+            /* block 3 */\nOne.\n\n/* block 4 */\n#lemma[\n  /* block 5 */\n  Two.\n]\n";
+        assert_eq!(
+            marked(paper),
+            "#set page()\n[header] #let x = 1\n[block 3] One.\n[block 4] #lemma[\n\
+             [block 5]   Two.\n[block 5] ]\n"
+        );
+    }
+
+    /// The blocks from one id to another of an old version, labels kept;
+    /// not across lists, not backwards.
+    #[test]
+    fn blocks_of_a_version() {
+        let doc = typst_bridge::import_typ("One.\n\nTwo $x$. <two>\n\nThree.");
+        let ids: Vec<u64> = doc.blocks.iter().map(|b| b.id.0).collect();
+        let text = old_blocks(&doc, ids[0], ids[1]).unwrap();
+        assert!(
+            text.starts_with("One.\n\nTwo $x$.") && !text.contains("Three"),
+            "{text}"
+        );
+        assert!(old_blocks(&doc, ids[2], ids[0]).is_err());
+        assert!(old_blocks(&doc, 999_999, ids[0]).is_err());
     }
 }

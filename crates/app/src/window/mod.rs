@@ -754,13 +754,7 @@ impl Window {
     /// taken first) and its files.
     fn project(&self) -> crate::chat::Project {
         self.apply_block_edit();
-        let doc = self.editor.document();
-        let (files, others) = crate::file::chat_files(&doc);
-        crate::chat::Project {
-            paper: typst_bridge::serialize_document_with_ids(&doc),
-            files,
-            others,
-        }
+        crate::chat::Project::of(&self.editor.document())
     }
 
     /// The selection as the chat quotes it: its Typst, and where it is

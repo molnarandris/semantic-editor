@@ -281,6 +281,12 @@ Learned the hard way (blurry text that Typesetter did not have):
   D-Bus call answers when done) and then put the same `#change(…)[…]` markup into the
   answer being written (`ChatPane::propose`), so cards, history and the final check
   are unchanged; outside an answer it shows as one "From Claude Code".
+- **Claude reaches the version history through the app's tools** (`list_versions`,
+  `read_version`, `diff_versions`, `propose_restore`), not git on the zip: the window's
+  document (unsaved edits included) is the truth and only the app writes the file.
+  Block ids last across versions, so a diff names blocks (each line marked
+  `[block N]`, git2's line diff without context) and a restore is an ordinary change
+  card with the old blocks' text.
 - **Claude cites unlabelled numbered blocks by the hidden number labels**
   (`@sem-number-N`): the chat's labels (`outside_labels`) include them, completions
   leave them out, proposals for the paper may not use them, and `check_typst` says

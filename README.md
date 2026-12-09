@@ -74,7 +74,8 @@ and their own file formats. This editor tries to give you both:
   generated `main.typ` that compiles with `typst` as is. Existing `.typ` files open as
   editable documents. Export gives a PDF or a Typst project.
 - **Version history:** every save is a version (git inside the `.sem`). Name
-  versions, open old ones read-only, restore them.
+  versions, open old ones read-only, restore them. Claude can read the versions too:
+  what changed since one, and proposals putting blocks back as they were.
 
 ## Keys
 

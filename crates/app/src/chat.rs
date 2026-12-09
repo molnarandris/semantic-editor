@@ -95,7 +95,10 @@ step), propose_change (blocks replaced), propose_insert (new blocks added \
 after a block, e.g. a new lemma after a proof, which stays as it is), propose_header (the paper's header, \
 between /* header */ and /* end of header */), propose_file (refs.bib, the \
 bibliography, or another text file) and propose_replace (one edit in many \
-places, instead of a change per block). Each is checked, must compile with \
+places, instead of a change per block). The paper's saved versions: \
+list_versions, read_version, diff_versions (what changed between two, or \
+since one) and propose_restore (blocks put back as they were in a version; \
+a block keeps its id across versions). Each proposal is checked, must compile with \
 the paper, and shows in your answer where you call it, as a card the author \
 applies or not; if a tool says something is wrong, fix that and call it \
 again. Do not also write the proposal in your text. check_typst tells \
@@ -553,6 +556,18 @@ pub struct Project {
     pub others: Vec<String>,
 }
 
+impl Project {
+    /// What Claude reads of document `doc`.
+    pub fn of(doc: &model::Document) -> Self {
+        let (files, others) = crate::file::chat_files(doc);
+        Self {
+            paper: typst_bridge::serialize_document_with_ids(doc),
+            files,
+            others,
+        }
+    }
+}
+
 /// What goes to `claude` on stdin: the earlier messages and the question
 /// (the paper Claude reads with its tools).
 pub fn prompt(earlier: &[Message], question: &Message) -> String {
@@ -956,6 +971,9 @@ fn tool_status(name: &str, input: &serde_json::Value) -> String {
             None => "Reading a block…".into(),
         },
         "mcp__paper__check_typst" => "Checking that it compiles…".into(),
+        "mcp__paper__list_versions" => "Reading the versions…".into(),
+        "mcp__paper__read_version" => "Reading an old version…".into(),
+        "mcp__paper__diff_versions" => "Comparing versions…".into(),
         "mcp__paper__propose_remark" => "Writing a remark…".into(),
         "mcp__paper__propose_file" => "Writing a file…".into(),
         n if n.starts_with("mcp__paper__propose_") => "Writing a change…".into(),

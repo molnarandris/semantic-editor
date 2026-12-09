@@ -263,11 +263,59 @@ impl History {
         }
     }
 
+    /// The version whose id starts with `short` (hex, at least 4 digits),
+    /// if exactly one does.
+    pub fn find(&self, short: &str) -> Result<Oid, String> {
+        let short = short.trim().to_lowercase();
+        if short.len() < 4 || !short.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("`{short}` is not a version id."));
+        }
+        let found: Vec<Oid> = self
+            .versions()?
+            .into_iter()
+            .map(|v| v.id)
+            .filter(|id| id.to_string().starts_with(&short))
+            .collect();
+        match found[..] {
+            [id] => Ok(id),
+            [] => Err(format!("There is no version {short}.")),
+            _ => Err(format!(
+                "Several versions start with {short}: give more digits."
+            )),
+        }
+    }
+
     /// Where the repository is (tests).
     #[cfg(test)]
     fn path(&self) -> &std::path::Path {
         self.repo.path()
     }
+}
+
+/// The lines that differ between `old` and `new`, as a unified diff without
+/// context (hunks only, no file names); empty if they are the same.
+pub fn diff_lines(old: &str, new: &str) -> Result<String, String> {
+    let mut opts = git2::DiffOptions::new();
+    opts.context_lines(0);
+    let mut patch =
+        git2::Patch::from_buffers(old.as_bytes(), None, new.as_bytes(), None, Some(&mut opts))
+            .map_err(err)?;
+    let buf = patch.to_buf().map_err(err)?;
+    let text = String::from_utf8_lossy(&buf);
+    let Some(start) = text.find("@@") else {
+        return Ok(String::new());
+    };
+    // A hunk's header without git's context (the line before it).
+    let lines = text[start..]
+        .lines()
+        .map(|line| match line.strip_prefix("@@") {
+            Some(rest) => match rest.find("@@") {
+                Some(end) => &line[..end + 4],
+                None => line,
+            },
+            None => line,
+        });
+    Ok(lines.map(|l| format!("{l}\n")).collect())
 }
 
 /// An author with `name` and no email address (user decision; libgit2
@@ -348,5 +396,27 @@ mod tests {
         assert_eq!(ref_name("v1.0"), "v1.0");
         assert_eq!(ref_name("  "), "tag");
         assert_eq!(ref_name("Journal: PRL / 2nd"), "Journal--PRL---2nd");
+    }
+
+    /// A version by the start of its id: unique, hex, long enough.
+    #[test]
+    fn find_by_short_id() {
+        let h = History::new().unwrap();
+        let first = h.commit(&files("one"), "Ada", "Saved").unwrap().unwrap();
+        let short = &first.to_string()[..7];
+        assert_eq!(h.find(short).unwrap(), first);
+        assert_eq!(h.find(&short.to_uppercase()).unwrap(), first);
+        assert!(h.find("abc").is_err(), "too short");
+        assert!(h.find("xyz123").is_err(), "not hex");
+    }
+
+    /// Only the changed lines, in hunks without context.
+    #[test]
+    fn changed_lines() {
+        assert_eq!(diff_lines("a\nb\nc\n", "a\nb\nc\n").unwrap(), "");
+        let diff = diff_lines("a\nb\nc\n", "a\nB\nc\nd\n").unwrap();
+        assert!(diff.starts_with("@@"), "{diff}");
+        assert!(diff.contains("-b\n+B\n") && diff.contains("+d\n"), "{diff}");
+        assert!(!diff.contains(" a\n"), "{diff}");
     }
 }
