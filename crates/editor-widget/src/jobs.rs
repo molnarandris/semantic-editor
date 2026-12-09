@@ -465,6 +465,16 @@ pub fn definitions(doc: &model::Document) -> String {
         .fold(doc.header.clone(), |all, c| all + c)
 }
 
+/// The header with every code block's definitions after it, joined as the
+/// blocks' headers are (`stale_blocks_editing`): what snippets outside the
+/// paper (the chat's answers, remark cards) are rendered with.
+pub fn full_header(doc: &model::Document) -> String {
+    doc.blocks
+        .iter()
+        .filter_map(code_of)
+        .fold(doc.header.clone(), |all, c| format!("{all}\n{c}\n"))
+}
+
 /// What a block that fails as a whole shows instead: its error message in
 /// the code font on light red, as wide as the page.
 pub fn error_box(message: &str) -> String {

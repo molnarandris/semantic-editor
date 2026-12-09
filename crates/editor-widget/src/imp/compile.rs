@@ -376,13 +376,12 @@ impl SemEditor {
         self.outline.borrow().get(&id)?.texture.clone()
     }
 
-    /// The header snippets are rendered with: the last block's, which holds
-    /// the code blocks' definitions too.
+    /// The header snippets are rendered with: the paper's, with the code
+    /// blocks' definitions. From the document, not the blocks' renders: a
+    /// saved chat is shown right after opening, before any block is
+    /// submitted (its answers then lacked `lemma` and the like).
     pub(crate) fn snippet_header(&self) -> Arc<str> {
-        match self.views.borrow().last() {
-            Some(view) => view.around.header.clone(),
-            None => self.editor.borrow().doc().header.as_str().into(),
-        }
+        jobs::full_header(self.editor.borrow().doc()).into()
     }
 
     /// Render Typst `markup` (not part of the document) `width_pt` wide,
