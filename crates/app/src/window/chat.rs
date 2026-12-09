@@ -129,9 +129,9 @@ pub struct ChatPane {
     /// The answers' zoom: the paper's (`set_zoom`).
     zoom: Cell<f64>,
     scroller: gtk::ScrolledWindow,
-    /// The conversation is scrolled to its end, and stays there as answers
-    /// render and grow (after opening, when shown); scrolling up stops it.
-    at_end: Rc<Cell<bool>>,
+    /// What the view keeps showing as answers render and grow (after
+    /// opening, when shown): the end, or the message scrolled to.
+    anchor: Rc<RefCell<Anchor>>,
     empty: gtk::Label,
     /// What the next question is about, above the input box: the paper's
     /// render of it, or its Typst before that is rendered.
@@ -240,24 +240,26 @@ impl ChatPane {
             .vexpand(true)
             .child(&list)
             .build();
-        let at_end = Rc::new(Cell::new(true));
+        let anchor = Rc::new(RefCell::new(Anchor::End));
         let adj = scroller.vadjustment();
-        let end = |adj: &gtk::Adjustment| adj.upper() - adj.page_size();
         adj.connect_value_changed(glib::clone!(
             #[strong]
-            at_end,
-            move |adj| at_end.set(adj.value() >= end(adj) - 1.0)
+            anchor,
+            #[weak]
+            list,
+            move |adj| *anchor.borrow_mut() = Anchor::of(adj, &list)
         ));
         for property in ["upper", "page-size"] {
             adj.connect_notify_local(
                 Some(property),
                 glib::clone!(
                     #[strong]
-                    at_end,
+                    anchor,
+                    #[weak]
+                    list,
                     move |adj, _| {
-                        if at_end.get() {
-                            adj.set_value(end(adj));
-                        }
+                        let anchor = anchor.borrow().clone();
+                        anchor.keep(adj, &list);
                     }
                 ),
             );
@@ -398,7 +400,7 @@ impl ChatPane {
             labels: RefCell::default(),
             zoom: Cell::new(editor_widget::DEFAULT_ZOOM),
             scroller,
-            at_end,
+            anchor,
             empty,
             quote_box,
             attachment: RefCell::default(),
@@ -1723,7 +1725,7 @@ impl ChatPane {
 
     fn scroll_to_end(&self) {
         // Its growth (the new message laid out) keeps it there.
-        self.at_end.set(true);
+        *self.anchor.borrow_mut() = Anchor::End;
         let adj = self.scroller.vadjustment();
         adj.set_value(adj.upper() - adj.page_size());
     }
@@ -1794,6 +1796,65 @@ fn count(n: usize, one: &str, more: &str) -> String {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
     }
+}
+
+/// What the conversation's view keeps showing while messages above it
+/// grow (answers render after the chat is shown).
+#[derive(Clone)]
+enum Anchor {
+    /// Its end: the newest message.
+    End,
+    /// A message, with the view's top this far into it (px).
+    At(gtk::Widget, f64),
+}
+
+impl Anchor {
+    /// What the view shows as scrolled now.
+    fn of(adj: &gtk::Adjustment, list: &gtk::Box) -> Self {
+        let value = adj.value();
+        if value >= adj.upper() - adj.page_size() - 1.0 {
+            return Anchor::End;
+        }
+        match message_tops(list)
+            .into_iter()
+            .rfind(|(_, top)| *top <= value)
+        {
+            Some((message, top)) => Anchor::At(message, value - top),
+            None => Anchor::End,
+        }
+    }
+
+    /// Scroll so the view shows this again, after the list's size changed.
+    fn keep(&self, adj: &gtk::Adjustment, list: &gtk::Box) {
+        match self {
+            Anchor::End => adj.set_value(adj.upper() - adj.page_size()),
+            Anchor::At(message, offset) => {
+                if let Some((_, top)) = message_tops(list).into_iter().find(|(m, _)| m == message) {
+                    adj.set_value(top + offset);
+                }
+            }
+        }
+    }
+}
+
+/// Each shown message of the list and its top (px in the list's scrolled
+/// area). Measured, not allocated: the adjustment changes while the list is
+/// laid out, before its messages have their new places. Minimum heights, as
+/// the scrolled window gives the list its minimum height.
+fn message_tops(list: &gtk::Box) -> Vec<(gtk::Widget, f64)> {
+    let width = list.width();
+    let mut top = f64::from(list.margin_top());
+    let mut tops = vec![];
+    let mut child = list.first_child();
+    while let Some(message) = child {
+        if message.is_visible() {
+            let (height, ..) = message.measure(gtk::Orientation::Vertical, width);
+            tops.push((message.clone(), top));
+            top += f64::from(height + list.spacing());
+        }
+        child = message.next_sibling();
+    }
+    tops
 }
 
 /// Under an answer's editor: each block that failed to compile, its error
