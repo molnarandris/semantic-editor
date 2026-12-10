@@ -5,6 +5,7 @@
 mod compile;
 mod draw;
 mod input;
+mod code_popup;
 mod label_popup;
 mod popup;
 mod quote;
@@ -284,6 +285,10 @@ pub struct SemEditor {
     label_block: Cell<Option<NodeId>>,
     label_pending: Cell<Option<NodeId>>,
     label_timer: RefCell<Option<glib::SourceId>>,
+    /// The code pop-up (see `code_popup.rs`): it and its field, and the
+    /// code piece it is for.
+    code_popup: OnceCell<(gtk::Popover, gtk::Entry)>,
+    code_node: Cell<Option<NodeId>>,
     /// Places shaded as remarks' ranges are (those of a replacement from
     /// Claude, while shown).
     pub(crate) places: RefCell<Vec<model::Anchor>>,
@@ -484,6 +489,9 @@ impl ObjectImpl for SemEditor {
         if let Some((popup, _)) = self.label_popup.get() {
             popup.unparent();
         }
+        if let Some((popup, _)) = self.code_popup.get() {
+            popup.unparent();
+        }
     }
 }
 
@@ -654,6 +662,7 @@ impl SemEditor {
         self.restart_blink();
         self.update_selection_popup(false);
         self.update_variant_popup();
+        self.update_code_popup();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
     }
 
@@ -673,6 +682,7 @@ impl SemEditor {
         self.restart_blink();
         self.update_selection_popup(false);
         self.update_variant_popup();
+        self.update_code_popup();
         self.obj().emit_by_name::<()>("caret-moved", &[]);
     }
 
@@ -1287,6 +1297,7 @@ impl SemEditor {
                     obj.imp().update_selection_popup(true);
                     obj.imp().drop_variant_popup();
                     obj.imp().drop_label_popup();
+                    obj.imp().drop_code_popup();
                 }
             });
         }

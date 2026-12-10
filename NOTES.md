@@ -224,6 +224,12 @@ Learned the hard way (blurry text that Typesetter did not have):
   without (a theorem's head from ctheorems or the header) counts at the block's top
   left. The field sets the label through `Editor::set_label` (references follow, one
   undo step); it is the one pop-up that takes the focus, as it is typed in.
+- **Code pieces in text are atoms** (`Inline::Code`, `#h(2em)`; user's choice
+  2026-12-10): unfolded they took the room of their source, `#h` none drawn. No caret
+  positions inside, like a reference; Backspace marks then deletes it. With the caret
+  right beside one (`Editor::code_beside`), a pop-up above the caret shows the source,
+  set with Enter (`Editor::set_code`, one undo step). It keeps the editor's focus when
+  it shows, so typing goes on; only a click in its field takes it.
 - **Pop-ups that never take focus** (completion list, selection pop-up: focusless
   `gtk::Popover`, buttons `can_focus(false)`): the editor keeps the keys and the input
   method; drawn in the widget they were cut to its size.

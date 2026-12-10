@@ -1721,6 +1721,52 @@ impl Editor {
             || (pos.offset == pos.len && is_ref(Some(pos.inline + 1)))
     }
 
+    /// The code piece in text (`#h(2em)`, `#sym.dagger`) right before or
+    /// after the caret, with no selection: its id and source. The caret
+    /// steps over it; its pop-up changes it (see [`Self::set_code`]).
+    pub fn code_beside(&self) -> Option<(NodeId, &str)> {
+        if self.read_only || self.selection().is_some() || self.selected.is_some() {
+            return None;
+        }
+        let pos = self.text_pos()?;
+        let code = |k: Option<usize>| match &pos.inlines.get(k?)?.kind {
+            Inline::Code(s) => Some((pos.inlines[k?].id, s.as_str())),
+            _ => None,
+        };
+        let before = code(pos.inline.checked_sub(1)).filter(|_| pos.offset == 0);
+        before.or_else(|| code(Some(pos.inline + 1)).filter(|_| pos.offset == pos.len))
+    }
+
+    /// Change code piece `id`'s source to `source` (one undo step); the
+    /// caret stays. Empty: nothing changes.
+    pub fn set_code(&mut self, id: NodeId, source: &str) -> bool {
+        let source = source.trim();
+        let source = source.strip_prefix('#').unwrap_or(source);
+        if self.read_only || source.is_empty() {
+            return false;
+        }
+        let Some(Inline::Code(old)) = self.doc.inline(id).map(|i| &i.kind) else {
+            return false;
+        };
+        if old == source {
+            return true;
+        }
+        let ops = vec![
+            Op::Delete {
+                seq: Seq::Text(id),
+                index: 0,
+                count: old.chars().count(),
+            },
+            Op::Insert {
+                seq: Seq::Text(id),
+                index: 0,
+                items: Items::Text(source.into()),
+            },
+        ];
+        let after = self.caret.clone();
+        self.commit(ops, after, Last::Other)
+    }
+
     /// Follow a reference: the caret goes to the start of the block labelled
     /// `label` (into an environment's body), and Alt+← comes back here.
     /// `false` if no block has that label.

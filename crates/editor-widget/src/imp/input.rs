@@ -137,6 +137,15 @@ impl SemEditor {
                 }
                 imp.hide_selection_popup();
                 imp.drop_variant_popup();
+                // Unless the focus went to the code pop-up's field.
+                let weak = obj.downgrade();
+                glib::idle_add_local_once(move || {
+                    if let Some(obj) = weak.upgrade()
+                        && !obj.has_focus()
+                    {
+                        obj.imp().drop_code_popup();
+                    }
+                });
                 obj.queue_draw();
             }
         });

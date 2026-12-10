@@ -1288,7 +1288,7 @@ fn dollar_makes_inline_and_display_formulas() {
 
 /// `#code ` in text makes a code piece: with arguments or dots, or a
 /// function taking no content; the space stays, the caret after it; one
-/// undo makes it text again. The caret in it opens it; typing edits it.
+/// undo makes it text again. The caret steps over it; `set_code` edits it.
 #[test]
 fn hash_code_in_text() {
     let fresh = || {
@@ -1320,18 +1320,26 @@ fn hash_code_in_text() {
     e.insert_text("a #f(x b");
     assert_eq!(texts(&e), ["a #f(x b"]);
 
-    // Into it from the right: open, edited as typed.
+    // Stepped over, never opened; beside it, its pop-up changes it.
     let mut e = fresh();
     e.insert_text("a #h(1em) b");
     e.move_left();
     e.move_left();
-    assert_eq!(e.open_code(), None, "before the space");
+    let (id, src) = e.code_beside().expect("after it");
+    assert_eq!(src, "h(1em)");
     e.move_left();
-    assert!(e.open_code().is_some());
-    for _ in 0..4 {
-        e.backspace();
-    }
-    e.insert_text("2em)");
+    assert_eq!(e.open_code(), None);
+    assert_eq!(e.code_beside().map(|c| c.0), Some(id), "before it");
+    assert!(e.set_code(id, "#h(2em)"));
+    assert_eq!(texts(&e), ["a {#h(2em)} b"]);
+    // → jumps over it; Backspace marks it, then deletes it.
+    e.move_right();
+    assert_eq!(e.code_beside().map(|c| c.0), Some(id), "after it");
+    e.backspace();
+    e.backspace();
+    assert_eq!(texts(&e), ["a b"]);
+    e.undo();
+    e.doc().check_invariants().unwrap();
     assert_eq!(texts(&e), ["a {#h(2em)} b"]);
 }
 

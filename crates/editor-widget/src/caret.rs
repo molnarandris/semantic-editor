@@ -571,8 +571,8 @@ fn list_stops(
     let mut per: Vec<Vec<Option<Stop>>> = inlines
         .iter()
         .map(|i| match &i.kind {
-            Inline::Text(s) | Inline::Raw(s) | Inline::Code(s) => vec![None; s.chars().count() + 1],
-            Inline::Math(_) | Inline::Call { .. } | Inline::Ref(_) => vec![],
+            Inline::Text(s) | Inline::Raw(s) => vec![None; s.chars().count() + 1],
+            Inline::Math(_) | Inline::Call { .. } | Inline::Ref(_) | Inline::Code(_) => vec![],
         })
         .collect();
 
@@ -636,7 +636,7 @@ fn list_stops(
                     slot.get_or_insert(s);
                 }
             }
-            Inline::Text(_) | Inline::Raw(_) | Inline::Code(_) => {
+            Inline::Text(_) | Inline::Raw(_) => {
                 let slots = &mut per[i];
                 let glyphs = l.glyphs.iter().filter(|g| g.node == inline.id);
                 // A position takes the glyph that starts there (so a wrapped
@@ -675,9 +675,8 @@ fn list_stops(
                         slot.get_or_insert(s);
                     }
                 }
-                // Inline code and code pieces: the texts around them end and
-                // start at their box.
-                if let (Inline::Raw(_) | Inline::Code(_), Some(r)) =
+                // Inline code: the texts around it end and start at its box.
+                if let (Inline::Raw(_), Some(r)) =
                     (&inline.kind, l.box_of(inline.id))
                 {
                     let line = line_near(l, r);
@@ -694,9 +693,9 @@ fn list_stops(
                     }
                 }
             }
-            // A formula, or a reference (an atom): the texts around it end and
-            // start at its box.
-            Inline::Math(_) | Inline::Ref(_) => {
+            // A formula, or a reference or code piece (an atom): the texts
+            // around it end and start at its box.
+            Inline::Math(_) | Inline::Ref(_) | Inline::Code(_) => {
                 let Some(r) = l.box_of(inline.id) else {
                     continue;
                 };
