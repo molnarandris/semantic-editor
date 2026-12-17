@@ -10,6 +10,7 @@
 use model::{
     Block, BlockNode, CursorPath, Document, Inline, MathKind, MathNode, MathRow, Step, Target,
 };
+use std::collections::HashMap;
 use typst_bridge::{BlockLayout, Rect};
 
 /// Advance used for chars that produced no glyph, in pt (≈ a space at 11 pt).
@@ -676,9 +677,7 @@ fn list_stops(
                     }
                 }
                 // Inline code: the texts around it end and start at its box.
-                if let (Inline::Raw(_), Some(r)) =
-                    (&inline.kind, l.box_of(inline.id))
-                {
+                if let (Inline::Raw(_), Some(r)) = (&inline.kind, l.box_of(inline.id)) {
                     let line = line_near(l, r);
                     if i > 0 {
                         let offset = per[i - 1].len().saturating_sub(1);
@@ -951,15 +950,32 @@ pub fn contour(rects: &[Rect], pad: f64) -> Vec<Vec<(f64, f64)>> {
         .collect()
 }
 
-/// The stop for a caret; if it is not among the stops (layout not updated
-/// yet), the nearest earlier position in the same container.
-pub fn find<'a>(stops: &'a [Stop], cursor: &CursorPath) -> Option<&'a Stop> {
-    stops.iter().find(|s| s.cursor == *cursor).or_else(|| {
-        stops
-            .iter()
-            .filter(|s| s.cursor.path == cursor.path && s.cursor.offset <= cursor.offset)
-            .max_by_key(|s| s.cursor.offset)
-    })
+/// The stop for a caret. If the layout lacks it (the block is being
+/// rendered, its layout is older than its text: a new paragraph, a new
+/// subscript, text typed past the old end), the stop of the nearest
+/// position before it in reading order that the layout has. `positions`:
+/// the caret's top-level block's, in reading order (`Document::positions`).
+/// The caret is just after that stop: on its line or a line further when
+/// typing, never in another paragraph.
+pub fn find<'a>(
+    stops: &'a [Stop],
+    cursor: &CursorPath,
+    positions: impl FnOnce() -> Vec<CursorPath>,
+) -> Option<&'a Stop> {
+    if let Some(stop) = stops.iter().find(|s| s.cursor == *cursor) {
+        return Some(stop);
+    }
+    let positions = positions();
+    let at = positions.iter().position(|p| p == cursor)?;
+    let mut shown: HashMap<&CursorPath, &Stop> = HashMap::new();
+    for stop in stops {
+        shown.entry(&stop.cursor).or_insert(stop);
+    }
+    positions[..at]
+        .iter()
+        .rev()
+        .find_map(|p| shown.get(p).copied())
+        .or_else(|| stops.first())
 }
 
 /// Lines of a block: indices into `stops`, grouped by baseline, top to bottom.
@@ -1103,6 +1119,41 @@ mod tests {
         let s = super::stops(&block, Some(&l));
         let got: Vec<_> = s.iter().map(|s| s.cursor.clone()).collect();
         assert_eq!(got, e.doc().positions(&block));
+    }
+
+    /// Enter in an environment's paragraph, before the environment renders
+    /// again: the old layout lacks the new paragraph, and the caret shows
+    /// where the split was (the end of the first paragraph), not at the
+    /// start of another paragraph further down (the view jumped there).
+    #[test]
+    fn caret_missing_from_old_layout_is_after_the_nearest_earlier_stop() {
+        let mut e = model::Editor::new(Document::new());
+        e.insert_text("#block First");
+        e.enter();
+        e.insert_text("Second");
+        e.enter();
+        e.insert_text("Third");
+        let old = e.doc().blocks[0].clone();
+        let layout = layout_of(&old, 300.0);
+        let body = old.kind.body().unwrap();
+        let first = body[0].id;
+        let end_of_first = CursorPath {
+            block: first,
+            path: vec![Step::Index(0)],
+            offset: "First".len(),
+        };
+        e.set_caret(end_of_first.clone());
+        e.enter();
+        let block = e.doc().blocks[0].clone();
+        let new = block.kind.body().unwrap()[1].id;
+        assert_eq!(e.caret().block, new);
+        let s = super::stops(&block, Some(&layout));
+        let found = super::find(&s, e.caret(), || e.doc().positions(&block)).unwrap();
+        assert_eq!(found.cursor, end_of_first);
+        // In the layout of the text, the caret's own stop.
+        let s = super::stops(&block, Some(&layout_of(&block, 300.0)));
+        let found = super::find(&s, e.caret(), || unreachable!()).unwrap();
+        assert_eq!(found.cursor, *e.caret());
     }
 
     /// A `*` script on brackets (written `attach(..., t: *)`) has a box:

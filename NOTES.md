@@ -200,6 +200,16 @@ Learned the hard way (blurry text that Typesetter did not have):
   put the caret "above the window", and the caret was scrolled to the top. A block that
   fails as a whole keeps its old picture until its error box comes; it used to collapse
   to one line first.
+- **The caret in a picture older than its text** (`caret::find`): while a block
+  renders, its layout lacks what was just made (a new paragraph, a subscript). The
+  caret then sits after the nearest earlier position in reading order that the
+  layout has: on its line or one further, never in another paragraph. The old guess
+  took any stop with the same path, in an environment (rendered as one picture) the
+  last paragraph's start: the view scrolled down to it, then back up to the real line,
+  leaving it at the window's top. The caret is revealed at once at this guess, and
+  again only by the render of the block's latest text (`fresh` in `on_result`), not
+  by older ones still arriving; the user scrolling drops that (`scrolling` marks the
+  view's own scrolls). Measured, not guessed: logged scrolls, 2026-12-17.
 
 - **Per-block compiles with chained state**, not whole-document compiles: typing
   costs one small compile; the prefix/suffix machinery above makes counters,

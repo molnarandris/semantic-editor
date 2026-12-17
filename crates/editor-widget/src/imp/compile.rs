@@ -497,7 +497,9 @@ impl SemEditor {
             Some(Block::Heading { .. })
         );
         let anchor = self.scroll_anchor();
-        let (chained, retargeted) = {
+        // `fresh`: a picture of the block's latest text (not of a job
+        // overtaken by an edit, not a failure).
+        let (chained, retargeted, fresh) = {
             let mut views = self.views.borrow_mut();
             let Some(view) = views.iter_mut().find(|v| v.id == result.block) else {
                 return;
@@ -510,6 +512,7 @@ impl SemEditor {
             let latest = result.generation == view.submitted;
             let mut retargeted = false;
             let mut blamed = false;
+            let fresh = latest && result.outcome.is_ok();
             let end = match result.outcome {
                 Ok(rendered) => {
                     view.texture = Some(texture(rendered.raster));
@@ -561,7 +564,7 @@ impl SemEditor {
                 view.end = end.or_else(|| view.start.clone());
                 view.guess.clone_from(&view.end);
             }
-            (current || retargeted || blamed, retargeted)
+            (current || retargeted || blamed, retargeted, fresh)
         };
         self.keep_in_place(anchor);
         if retargeted {
@@ -589,9 +592,13 @@ impl SemEditor {
             doc.top_index(ed.caret().block).map(|i| doc.blocks[i].id)
         };
         if caret_view == Some(result.block) {
-            // A failed block has no caret positions to show (they are all
-            // at its top): no scrolling to them.
-            if self.reveal.take() && self.broken_caret_block().is_none() {
+            // The caret was revealed at its guessed place when it moved;
+            // the picture of the block's latest text corrects that, and
+            // ends the request (older pictures leave it). A failed block
+            // has no caret positions to show (they are all at its top): no
+            // scrolling to them.
+            let broken = self.broken_caret_block().is_some();
+            if (fresh || broken) && self.reveal.take() && !broken {
                 self.reveal_caret();
             }
             self.update_im_location();

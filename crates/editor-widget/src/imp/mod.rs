@@ -2,10 +2,10 @@
 //! widget overrides, page geometry and the caret. Input, drawing and
 //! compile scheduling are in the submodules.
 
+mod code_popup;
 mod compile;
 mod draw;
 mod input;
-mod code_popup;
 mod label_popup;
 mod popup;
 mod quote;
@@ -249,8 +249,12 @@ pub struct SemEditor {
     blink: RefCell<Option<glib::SourceId>>,
     /// Column kept while moving up and down, in pt.
     goal_x: Cell<Option<f64>>,
-    /// Scroll the caret into view when its block is rendered.
+    /// The caret was scrolled into view at a guessed place (its block is
+    /// being rendered): again when the render of its latest text comes.
+    /// The user scrolling drops it.
     reveal: Cell<bool>,
+    /// The view is scrolling itself (`scroll_to`), not the user.
+    scrolling: Cell<bool>,
     /// A search for blocks to compile is due once the results that came
     /// in are handled (see `on_result`).
     submit_due: Cell<bool>,
@@ -655,8 +659,7 @@ impl SemEditor {
     pub(crate) fn after_move(&self) {
         self.track_editing(&self.editor.borrow());
         self.obj().queue_draw();
-        self.reveal.set(true);
-        self.reveal_caret();
+        self.reveal_caret_now();
         self.update_im_location();
         self.update_completions();
         self.restart_blink();
@@ -674,8 +677,7 @@ impl SemEditor {
         self.submit_blocks(false);
         self.obj().queue_resize();
         if reveal {
-            self.reveal.set(true);
-            self.reveal_caret();
+            self.reveal_caret_now();
         }
         self.update_im_location();
         self.update_completions();
@@ -887,8 +889,9 @@ impl SemEditor {
             return;
         }
         // Keep roughly the same part of the document in view.
-        if let Some(adj) = self.vadjustment.borrow().as_ref() {
-            adj.set_value(adj.value() * zoom / old);
+        let adj = self.vadjustment.borrow().clone();
+        if let Some(adj) = adj {
+            self.scroll_to(&adj, adj.value() * zoom / old);
         }
         self.obj().queue_allocate();
         self.obj().queue_draw();
@@ -1034,7 +1037,11 @@ impl SemEditor {
         // stops of the blocks inside it.
         let index = self.editor.borrow().doc().top_index(caret.block)?;
         let stops = self.block_stops(index);
-        let stop = caret::find(&stops, &caret)?.clone();
+        let positions = || {
+            let ed = self.editor.borrow();
+            ed.doc().positions(&ed.doc().blocks[index])
+        };
+        let stop = caret::find(&stops, &caret, positions)?.clone();
         Some((index, stop))
     }
 
@@ -1222,8 +1229,32 @@ impl SemEditor {
         self.configure_adjustments(obj.width() as f64, obj.height() as f64);
         let adj = self.vadjustment.borrow().clone();
         if let Some(adj) = adj {
-            adj.set_value(adj.value() + shift);
+            self.scroll_to(&adj, adj.value() + shift);
         }
+    }
+
+    /// Scroll the view itself (not the user): a pending caret reveal
+    /// stays (see `set_adjustment`).
+    fn scroll_to(&self, adj: &gtk::Adjustment, value: f64) {
+        self.scrolling.set(true);
+        adj.set_value(value);
+        self.scrolling.set(false);
+    }
+
+    /// Scroll the caret into view where it is now (guessed while its
+    /// block is being rendered); the render of the block's latest text
+    /// corrects that (see `on_result`).
+    fn reveal_caret_now(&self) {
+        self.reveal_caret();
+        let in_flight = {
+            let ed = self.editor.borrow();
+            let views = self.views.borrow();
+            ed.doc()
+                .top_index(ed.caret().block)
+                .and_then(|i| views.get(i))
+                .is_some_and(|v| v.submitted > v.shown)
+        };
+        self.reveal.set(in_flight);
     }
 
     /// Scroll so the caret is visible.
@@ -1241,11 +1272,14 @@ impl SemEditor {
         if self.reveal_third.take() {
             // As far as the document's ends allow.
             let wanted = value + r.y() as f64 - page / 3.0;
-            adj.set_value(wanted.clamp(adj.lower(), (adj.upper() - page).max(adj.lower())));
+            self.scroll_to(
+                &adj,
+                wanted.clamp(adj.lower(), (adj.upper() - page).max(adj.lower())),
+            );
         } else if top < 0.0 {
-            adj.set_value(value + top);
+            self.scroll_to(&adj, value + top);
         } else if bottom > page {
-            adj.set_value(value + bottom - page);
+            self.scroll_to(&adj, value + bottom - page);
         }
     }
 
@@ -1293,6 +1327,11 @@ impl SemEditor {
             let obj = self.obj().downgrade();
             adj.connect_value_changed(move |_| {
                 if let Some(obj) = obj.upgrade() {
+                    // The user scrolled: the view no longer follows the
+                    // caret's block as it renders.
+                    if !obj.imp().scrolling.get() {
+                        obj.imp().reveal.set(false);
+                    }
                     obj.queue_draw();
                     obj.imp().update_selection_popup(true);
                     obj.imp().drop_variant_popup();
@@ -1305,6 +1344,8 @@ impl SemEditor {
     }
 
     fn configure_adjustments(&self, width: f64, height: f64) {
+        // A value clamped to the new range is not the user scrolling.
+        self.scrolling.set(true);
         if let Some(v) = self.vadjustment.borrow().as_ref() {
             let upper = self.content_height().max(height);
             let value = v.value().clamp(0.0, upper - height);
@@ -1316,5 +1357,6 @@ impl SemEditor {
             let value = h.value().clamp(0.0, upper - width);
             h.configure(value, 0.0, upper, 0.1 * width, 0.9 * width, width);
         }
+        self.scrolling.set(false);
     }
 }
