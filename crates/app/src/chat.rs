@@ -621,6 +621,59 @@ fn push_message(out: &mut String, m: &Message) {
     out.push_str("\n</message>\n\n");
 }
 
+/// Rules the author and Claude agreed on (notation, style, how to answer),
+/// sent with every question: for all papers (a file in the app's config
+/// folder, [`load_all_rules`]) and for this paper (`claude-rules.md` in its
+/// `.sem` file). Plain text, written as the author likes. Clearing the
+/// conversation keeps them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rules {
+    pub all: String,
+    pub paper: String,
+}
+
+/// The file of the rules for all papers.
+fn all_rules_file() -> std::path::PathBuf {
+    gtk::glib::user_config_dir()
+        .join("semantic-editor")
+        .join("claude-rules.md")
+}
+
+/// The rules for all papers (none if there is no file yet).
+pub fn load_all_rules() -> String {
+    std::fs::read_to_string(all_rules_file()).unwrap_or_default()
+}
+
+pub fn save_all_rules(text: &str) -> Result<(), String> {
+    let file = all_rules_file();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, text).map_err(|e| e.to_string())
+}
+
+/// Claude's instructions: [`SYSTEM_PROMPT`] and the rules.
+pub fn system_prompt(rules: &Rules) -> String {
+    let mut out = format!(
+        "{SYSTEM_PROMPT}\n\nThe author and you agree on rules for your work \
+         (notation, style, how to answer). They are kept, for all papers and for \
+         this paper, and come with every question:\n\n"
+    );
+    for (name, text) in [("all papers", &rules.all), ("this paper", &rules.paper)] {
+        let text = match text.trim() {
+            "" => "(none yet)",
+            text => text,
+        };
+        out.push_str(&format!("<rules for=\"{name}\">\n{text}\n</rules>\n\n"));
+    }
+    out.push_str(
+        "Follow them in every answer; where they differ, this paper's rules \
+         come first. When the author asks you to remember a rule, tell them to \
+         add it under Rules, at the top of the chat.",
+    );
+    out
+}
+
 /// The chat's Claude Code config folder, under the host's home. Sign in with
 /// `CLAUDE_CONFIG_DIR=~/.config/semantic-editor/claude claude`, then `/login`.
 pub const CONFIG_DIR: &str = ".config/semantic-editor/claude";
@@ -677,8 +730,10 @@ impl Account {
 ///
 /// Its tools: the web, and the paper of window `window` through the app's
 /// MCP helper (`semantic-editor-mcp --window N`, run in the Flatpak by
-/// `flatpak run`), allowed up front since `-p` cannot ask.
-pub fn command(in_flatpak: bool, window: u64, account: Account) -> Vec<String> {
+/// `flatpak run`), allowed up front since `-p` cannot ask. Its
+/// instructions carry the `rules` ([`system_prompt`]).
+pub fn command(in_flatpak: bool, window: u64, account: Account, rules: &Rules) -> Vec<String> {
+    let system_prompt = system_prompt(rules);
     let helper = match in_flatpak {
         true => serde_json::json!({
             "command": "flatpak",
@@ -721,7 +776,7 @@ pub fn command(in_flatpak: bool, window: u64, account: Account) -> Vec<String> {
         "--setting-sources",
         "",
         "--system-prompt",
-        SYSTEM_PROMPT,
+        system_prompt.as_str(),
     ];
     let mut argv: Vec<String> = vec![];
     if in_flatpak {
@@ -1142,7 +1197,7 @@ mod tests {
 
     #[test]
     fn command_runs_on_the_host_in_the_flatpak() {
-        let host = command(true, 3, Account::App);
+        let host = command(true, 3, Account::App, &Rules::default());
         assert_eq!(host[..3], ["flatpak-spawn", "--host", "--directory=/tmp"]);
         // The paper through the app's helper, for this window.
         let mcp = host.iter().position(|a| a == "--mcp-config").unwrap();
@@ -1157,12 +1212,12 @@ mod tests {
             .collect();
         assert_eq!(args[..2], ["run", "--command=semantic-editor-mcp"]);
         assert_eq!(args[3..], ["--window", "3"]);
-        let local = command(false, 3, Account::App);
+        let local = command(false, 3, Account::App, &Rules::default());
         assert_eq!(local[..2], ["bash", "-lc"]);
         assert!(
             local[2].starts_with("CLAUDE_CONFIG_DIR=\"$HOME/.config/semantic-editor/claude\" exec")
         );
-        let other = command(false, 3, Account::ClaudeCode);
+        let other = command(false, 3, Account::ClaudeCode, &Rules::default());
         assert!(other[2].starts_with("unset CLAUDE_CONFIG_DIR; exec"));
         assert_eq!(local[3], "claude");
         let tools = local.iter().position(|a| a == "--tools").unwrap();
@@ -1173,6 +1228,26 @@ mod tests {
         let dir = attachments_dir().to_string_lossy().into_owned();
         assert!(local[allowed + 1].ends_with(&format!(",Read(/{dir}/**)")));
         assert!(dir.starts_with('/'));
+    }
+
+    /// Both rules go into Claude's instructions with every question.
+    #[test]
+    fn rules_are_in_the_instructions() {
+        let rules = Rules {
+            all: "Answer in English.\n".into(),
+            paper: "Write B^L for the left boundary.".into(),
+        };
+        let argv = command(false, 3, Account::App, &rules);
+        let at = argv.iter().position(|a| a == "--system-prompt").unwrap();
+        let prompt = &argv[at + 1];
+        assert!(prompt.starts_with(SYSTEM_PROMPT));
+        assert!(prompt.contains("<rules for=\"all papers\">\nAnswer in English.\n</rules>"));
+        assert!(
+            prompt
+                .contains("<rules for=\"this paper\">\nWrite B^L for the left boundary.\n</rules>")
+        );
+        let none = system_prompt(&Rules::default());
+        assert!(none.contains("<rules for=\"this paper\">\n(none yet)\n</rules>"));
     }
 
     /// A conversation is saved as `chat.json` and reads back the same; an

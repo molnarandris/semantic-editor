@@ -176,9 +176,13 @@ pub struct ChatPane {
     /// the text before them; text after them ("Let me look.") goes.
     answer_text: RefCell<String>,
     kept: Cell<usize>,
+    /// The rules agreed with Claude for this paper (see `chat::Rules`):
+    /// saved with the paper, kept when the conversation is cleared.
+    paper_rules: RefCell<String>,
     /// Changes of the conversation (messages added, taken back, cleared)
-    /// and how many there were when the paper was saved or opened (it is
-    /// saved with it); `on_change` is called after each.
+    /// or of the paper's rules, and how many there were when the paper was
+    /// saved or opened (they are saved with it); `on_change` is called
+    /// after each.
     changes: Cell<u64>,
     saved_changes: Cell<u64>,
     on_change: RefCell<Option<Box<dyn Fn()>>>,
@@ -213,10 +217,65 @@ impl ChatPane {
             .menu_model(&accounts)
             .css_classes(["flat"])
             .build();
+        // The rules agreed with Claude (see `chat::Rules`), read and edited
+        // in a pop-up: filled when it opens, kept when it closes.
+        let rules_view = || {
+            gtk::TextView::builder()
+                .wrap_mode(gtk::WrapMode::WordChar)
+                .top_margin(6)
+                .bottom_margin(6)
+                .left_margin(6)
+                .right_margin(6)
+                .build()
+        };
+        let (paper_view, all_view) = (rules_view(), rules_view());
+        let rules_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(4)
+            .width_request(380)
+            .build();
+        for (title, hint, view) in [
+            ("This Paper", "Saved with the paper.", &paper_view),
+            ("All Papers", "Kept for every paper.", &all_view),
+        ] {
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            heading.append(
+                &gtk::Label::builder()
+                    .label(title)
+                    .xalign(0.0)
+                    .css_classes(["heading"])
+                    .build(),
+            );
+            heading.append(
+                &gtk::Label::builder()
+                    .label(hint)
+                    .xalign(0.0)
+                    .css_classes(["dim-label", "caption"])
+                    .build(),
+            );
+            rules_box.append(&heading);
+            rules_box.append(
+                &gtk::ScrolledWindow::builder()
+                    .min_content_height(140)
+                    .hscrollbar_policy(gtk::PolicyType::Never)
+                    .child(view)
+                    .css_classes(["card"])
+                    .margin_bottom(8)
+                    .build(),
+            );
+        }
+        let rules_popover = gtk::Popover::builder().child(&rules_box).build();
+        let rules = gtk::MenuButton::builder()
+            .label("Rules")
+            .tooltip_text("Rules for Claude")
+            .popover(&rules_popover)
+            .css_classes(["flat"])
+            .build();
         let top = gtk::Box::builder()
             .halign(gtk::Align::End)
             .margin_end(6)
             .build();
+        top.append(&rules);
         top.append(&account);
         top.append(&clear);
 
@@ -425,6 +484,7 @@ impl ChatPane {
             window: Cell::new(0),
             answer_text: RefCell::default(),
             kept: Cell::new(0),
+            paper_rules: RefCell::default(),
             changes: Cell::new(0),
             saved_changes: Cell::new(0),
             on_change: RefCell::default(),
@@ -475,6 +535,42 @@ impl ChatPane {
         clear.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
                 glib::spawn_future_local(async move { this.confirm_clear().await });
+            }
+        });
+
+        // The rules pop-up shows the rules as they are now (the file for
+        // all papers may have changed in another window) and keeps them
+        // as edited when it closes.
+        let weak = Rc::downgrade(&this);
+        let (paper, all) = (paper_view.clone(), all_view.clone());
+        rules_popover.connect_show(move |_| {
+            if let Some(this) = weak.upgrade() {
+                paper.buffer().set_text(&this.paper_rules.borrow());
+                all.buffer().set_text(&chat::load_all_rules());
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        rules_popover.connect_closed(move |_| {
+            let Some(this) = weak.upgrade() else {
+                return;
+            };
+            let text = |view: &gtk::TextView| {
+                let buffer = view.buffer();
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                    .to_string()
+            };
+            let paper = text(&paper_view);
+            if paper != *this.paper_rules.borrow() {
+                *this.paper_rules.borrow_mut() = paper;
+                this.changed();
+            }
+            let all = text(&all_view);
+            if all != chat::load_all_rules()
+                && let Err(e) = chat::save_all_rules(&all)
+            {
+                this.status
+                    .set_label(&format!("The rules for all papers were not saved: {e}"));
             }
         });
 
@@ -636,6 +732,25 @@ impl ChatPane {
         *self.messages.borrow_mut() = messages;
         self.changed();
         Ok(())
+    }
+
+    /// The rules for this paper, as saved in its `.sem` file (`None`: there
+    /// are none).
+    pub fn paper_rules(&self) -> Option<String> {
+        Some(self.paper_rules.borrow().clone()).filter(|r| !r.trim().is_empty())
+    }
+
+    /// The rules of a paper just opened (or none, a new one).
+    pub fn set_paper_rules(&self, rules: Option<String>) {
+        *self.paper_rules.borrow_mut() = rules.unwrap_or_default();
+    }
+
+    /// The rules for this paper and for all papers, as Claude gets them.
+    fn rules(&self) -> chat::Rules {
+        chat::Rules {
+            all: chat::load_all_rules(),
+            paper: self.paper_rules.borrow().clone(),
+        }
     }
 
     /// The conversation is as saved (with the paper, or just opened).
@@ -1934,7 +2049,8 @@ fn append_log(line: &str) {
 async fn run(pane: Weak<ChatPane>, prompt: String, answer: gtk::Label) {
     let in_flatpak = std::path::Path::new("/.flatpak-info").exists();
     let window = pane.upgrade().map_or(0, |p| p.window.get());
-    let argv = chat::command(in_flatpak, window, chat::Account::saved());
+    let rules = pane.upgrade().map(|p| p.rules()).unwrap_or_default();
+    let argv = chat::command(in_flatpak, window, chat::Account::saved(), &rules);
     let argv: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
     let flags = gio::SubprocessFlags::STDIN_PIPE
         | gio::SubprocessFlags::STDOUT_PIPE

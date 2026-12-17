@@ -66,6 +66,9 @@ and their own file formats. This editor tries to give you both:
   hand on a tablet): Claude reads the marks and proposes each correction. A button at
   the top of the chat switches between two Claude accounts: Claude Code's own and the app's
   (sign in once with `CLAUDE_CONFIG_DIR=~/.config/semantic-editor/claude claude`).
+  *Rules* at the top of the chat holds what you agree with Claude (notation, style, how
+  to answer), for this paper (saved in its file) and for all papers; Claude gets them
+  with every question, also after the conversation is cleared.
 - **MCP:** Claude Code reads the paper open in the editor and proposes remarks and
   changes through tools, each compiled before it shows as a card: the app's chat does,
   and so can Claude Code in a terminal (its cards show in the window's chat, "From

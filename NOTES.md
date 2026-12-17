@@ -276,6 +276,13 @@ Learned the hard way (blurry text that Typesetter did not have):
   (`~/.config/semantic-editor/claude`) or Claude Code's default (`~/.claude`). Tools: only WebSearch and WebFetch, allowed up front
   since `-p` cannot ask. Timings go to `chat-timings.jsonl` in the app's cache; Claude
   Code's own start is 1–2 s (2026-12-01).
+- **Rules agreed with Claude go into its instructions** (`chat::system_prompt`), every
+  question: for all papers `claude-rules.md` in the app's config, for the paper
+  `claude-rules.md` in the `.sem` (outside the versions, as `chat.json`; a change of it
+  is unsaved), kept when the conversation is cleared. Not a project file: those the
+  paper does not read are dropped. The chat is stateless and reads no `CLAUDE.md`
+  (`--setting-sources ""`, run in `/tmp`), so before this nothing agreed outlived a
+  conversation.
 - **Claude reads Readable Typst with `/* block N */` comments**, not `document.json`
   (4.5× longer, formulas as node trees, char offsets Claude cannot count). Places are
   block ids, plus a plain-text phrase for a range.

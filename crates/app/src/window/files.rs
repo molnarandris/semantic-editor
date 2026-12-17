@@ -83,16 +83,18 @@ impl Window {
                 self.update_title();
             }
             Ok((doc, saved)) => {
-                let (history, chat) = saved.unzip();
+                let (history, kept) = saved.unzip();
+                let kept = kept.unwrap_or_default();
                 self.close_block_editor();
                 self.editor.set_saved_counters(read_counters(&file));
                 self.set_document(doc, Some(file), history);
-                // The conversation saved with it.
-                if let Some(chat) = chat.flatten()
+                // The conversation and rules saved with it.
+                if let Some(chat) = kept.chat
                     && let Err(e) = self.chat.restore(&chat)
                 {
                     self.toast(&format!("The saved conversation could not be read: {e}"));
                 }
+                self.chat.set_paper_rules(kept.rules);
                 self.chat.mark_saved();
                 self.update_title();
             }
@@ -185,8 +187,11 @@ impl Window {
                     self.toast(&format!("Saved without a new version: {e}"));
                 }
             }
-            let chat = self.chat.to_json();
-            file::to_zip(&self.editor.document(), history.as_ref(), chat.as_deref())
+            let kept = file::Kept {
+                chat: self.chat.to_json(),
+                rules: self.chat.paper_rules(),
+            };
+            file::to_zip(&self.editor.document(), history.as_ref(), &kept)
         };
         match async { write_file(&file, zip?).await }.await {
             Ok(()) => {

@@ -723,9 +723,10 @@ impl Window {
         let open = self.editor.document().remarks.iter().any(|r| !r.resolved);
         self.split_remarks.set_show_sidebar(open);
         self.right_pages.set_visible_child_name("remarks");
-        // A new document starts without a conversation (an opened one gets
-        // its saved one after this).
+        // A new document starts without a conversation or rules (an opened
+        // one gets its saved ones after this).
         self.chat.clear();
+        self.chat.set_paper_rules(None);
         self.chat.mark_saved();
         self.find_bar.widget.set_reveal_child(false);
         self.editor.set_places(vec![]);
