@@ -179,6 +179,8 @@ pub struct ChatPane {
     /// The rules agreed with Claude for this paper (see `chat::Rules`):
     /// saved with the paper, kept when the conversation is cleared.
     paper_rules: RefCell<String>,
+    /// This pane, for its cards' buttons (the rules card changes it).
+    me: RefCell<Weak<ChatPane>>,
     /// Changes of the conversation (messages added, taken back, cleared)
     /// or of the paper's rules, and how many there were when the paper was
     /// saved or opened (they are saved with it); `on_change` is called
@@ -485,6 +487,7 @@ impl ChatPane {
             answer_text: RefCell::default(),
             kept: Cell::new(0),
             paper_rules: RefCell::default(),
+            me: RefCell::default(),
             changes: Cell::new(0),
             saved_changes: Cell::new(0),
             on_change: RefCell::default(),
@@ -495,6 +498,7 @@ impl ChatPane {
             replace_hooks: RefCell::default(),
             shown_places: Rc::default(),
         });
+        *this.me.borrow_mut() = Rc::downgrade(&this);
 
         let weak = Rc::downgrade(&this);
         this.send.connect_clicked(move |_| {
@@ -1267,6 +1271,7 @@ impl ChatPane {
                 }
                 chat::Part::Header { text } => view.append(&self.header_change(&text)),
                 chat::Part::File { path, text } => view.append(&self.file_change(&path, &text)),
+                chat::Part::Rules { all, text } => view.append(&self.rules_change(all, &text)),
                 chat::Part::Replace { about, pairs } => {
                     view.append(&self.replacement(&about, pairs))
                 }
@@ -1499,7 +1504,7 @@ impl ChatPane {
         };
         let old = (hooks.header)();
         let set = move |text: &str| (hooks.set_header)(text);
-        self.text_change("Header", &old, text, "Replace the Header", set)
+        self.text_change("Header", &old, text, "Replace the Header", PAPER_NOTES, set)
     }
 
     /// A project file Claude rewrites, as a card (see
@@ -1518,18 +1523,43 @@ impl ChatPane {
         };
         let path_owned = path.to_string();
         let set = move |text: &str| (hooks.set_file)(&path_owned, text);
-        self.text_change(path, &old, text, "Replace the File", set)
+        self.text_change(path, &old, text, "Replace the File", PAPER_NOTES, set)
     }
 
-    /// A whole text Claude rewrites (the header, a file), as a card titled
-    /// `title`: the lines it changes (removed ones struck out, added ones
-    /// marked, a line around each change) and Apply, which calls `set`.
+    /// The rules Claude proposes (see `chat::Rules`), as a card (see
+    /// [`Self::text_change`]): this paper's or those for all papers.
+    fn rules_change(&self, all: bool, text: &str) -> gtk::Box {
+        let me = self.me.borrow().clone();
+        let (title, old) = match all {
+            true => ("Rules for All Papers", chat::load_all_rules()),
+            false => ("Rules for This Paper", self.paper_rules.borrow().clone()),
+        };
+        let set = move |text: &str| match all {
+            true => chat::save_all_rules(text).is_ok(),
+            false => me.upgrade().is_some_and(|me| {
+                *me.paper_rules.borrow_mut() = text.to_string();
+                me.changed();
+                true
+            }),
+        };
+        let notes = [
+            "Applied (Rules at the top of the chat changes them).",
+            "Not applied: the rules could not be saved.",
+        ];
+        self.text_change(title, &old, text, "Keep These Rules", notes, set)
+    }
+
+    /// A whole text Claude rewrites (the header, a file, the rules), as a
+    /// card titled `title`: the lines it changes (removed ones struck out,
+    /// added ones marked, a line around each change) and Apply, which calls
+    /// `set`, then says `notes`' first (applied) or second (`set` failed).
     fn text_change(
         &self,
         title: &str,
         old: &str,
         text: &str,
         tooltip: &str,
+        notes: [&'static str; 2],
         set: impl Fn(&str) -> bool + 'static,
     ) -> gtk::Box {
         let card = gtk::Box::builder()
@@ -1580,11 +1610,8 @@ impl ChatPane {
                 return;
             };
             row.remove(apply);
-            let done = match set(&text) {
-                true => "Applied (Undo takes it back).",
-                false => "Not applied: this is an old version.",
-            };
-            applied(&row, done);
+            let [done, failed] = notes;
+            applied(&row, if set(&text) { done } else { failed });
         });
         row.append(&apply);
         card
@@ -2002,6 +2029,13 @@ fn compile_errors(editor: &SemEditor) -> gtk::Box {
     });
     view
 }
+
+/// What a card changing the paper (its header, a file) says once Apply is
+/// pressed: applied, or not (`set` refused: an old version is shown).
+const PAPER_NOTES: [&str; 2] = [
+    "Applied (Undo takes it back).",
+    "Not applied: this is an old version.",
+];
 
 /// A short dim note in a proposal's row.
 fn note(text: &str) -> gtk::Label {

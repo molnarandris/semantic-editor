@@ -282,7 +282,10 @@ Learned the hard way (blurry text that Typesetter did not have):
   is unsaved), kept when the conversation is cleared. Not a project file: those the
   paper does not read are dropped. The chat is stateless and reads no `CLAUDE.md`
   (`--setting-sources ""`, run in `/tmp`), so before this nothing agreed outlived a
-  conversation.
+  conversation. Claude proposes rules with `propose_rules`: the whole new text, shown
+  as the header's and files' card is (lines it changes, Apply), so a rule can also be
+  changed or dropped and nothing is kept unseen. Claude Code in a terminal has no
+  rules in its instructions; its proposal would show every rule struck out.
 - **Claude reads Readable Typst with `/* block N */` comments**, not `document.json`
   (4.5× longer, formulas as node trees, char offsets Claude cannot count). Places are
   block ids, plus a plain-text phrase for a range.

@@ -159,14 +159,21 @@ pub enum Part {
         about: String,
         pairs: Vec<Pair>,
     },
+    /// The rules agreed with Claude (see [`Rules`]): the whole new text of
+    /// those for all papers (`all`) or for this paper.
+    Rules {
+        all: bool,
+        text: String,
+    },
 }
 
 /// An answer cut at its `#remark(block: N, at: "…")[…]`,
-/// `#change(block: N)[…]`, `#replace(about: "…", …)` and
-/// `#file("path", ```…```)` calls. A call that cannot be read stays in the
+/// `#change(block: N)[…]`, `#replace(about: "…", …)`,
+/// `#file("path", ```…```)` and `#rules("paper" or "all", ```…```)` calls.
+/// A call that cannot be read stays in the
 /// text.
 pub fn parts(answer: &str) -> Vec<Part> {
-    const CALLS: [&str; 4] = ["#remark(", "#change(", "#replace(", "#file("];
+    const CALLS: [&str; 5] = ["#remark(", "#change(", "#replace(", "#file(", "#rules("];
     let mut out = vec![];
     let mut rest = answer;
     while let Some((i, name)) = CALLS.iter().filter_map(|c| Some((rest.find(c)?, *c))).min() {
@@ -175,6 +182,7 @@ pub fn parts(answer: &str) -> Vec<Part> {
             "#remark(" => remark_call(&rest[after..]),
             "#change(" => change_call(&rest[after..]),
             "#file(" => file_call(&rest[after..]),
+            "#rules(" => rules_call(&rest[after..]),
             _ => replace_call(&rest[after..]),
         };
         let Some((part, len)) = call else {
@@ -234,6 +242,11 @@ pub fn markup(part: &Part) -> String {
         Part::File { path, text } => {
             let fence = fence_for(text, 4);
             format!("#file({}, {fence}\n{text}{fence})", string_literal(path))
+        }
+        Part::Rules { all, text } => {
+            let fence = fence_for(text, 4);
+            let scope = if *all { "all" } else { "paper" };
+            format!("#rules(\"{scope}\", {fence}\n{text}{fence})")
         }
     }
 }
@@ -376,6 +389,21 @@ fn file_call(s: &str) -> Option<(Part, usize)> {
         text.push('\n');
     }
     Some((Part::File { path, text }, i))
+}
+
+/// A `#rules(` call, from just after the `(`: `"paper"` or `"all"` and the
+/// rules' whole text, written as a `#file(` call is. The part and the
+/// length read.
+fn rules_call(s: &str) -> Option<(Part, usize)> {
+    let (Part::File { path, text }, len) = file_call(s)? else {
+        return None;
+    };
+    let all = match path.as_str() {
+        "paper" => false,
+        "all" => true,
+        _ => return None,
+    };
+    Some((Part::Rules { all, text }, len))
 }
 
 /// A string literal at the start of `s`: its text and length.
@@ -668,8 +696,13 @@ pub fn system_prompt(rules: &Rules) -> String {
     }
     out.push_str(
         "Follow them in every answer; where they differ, this paper's rules \
-         come first. When the author asks you to remember a rule, tell them to \
-         add it under Rules, at the top of the chat.",
+         come first. When the author and you agree on a rule, or the author \
+         asks you to remember one, propose it with propose_rules: the whole new \
+         text of this paper's rules (for this paper only: its notation, its \
+         names, how to write it) or of the rules for all papers (how to answer, \
+         style in general), the agreed rule added in a short line of its own \
+         and the rest kept. It shows as a card the author applies or not. \
+         Propose a rule only when one was agreed, not from a single request.",
     );
     out
 }
@@ -1314,6 +1347,14 @@ mod tests {
             Part::File {
                 path: "refs.bib".into(),
                 text: "@misc{a, note = {```}}\n".into(),
+            },
+            Part::Rules {
+                all: false,
+                text: "Write B^L, not B_L.\nNo `code` in answers.\n".into(),
+            },
+            Part::Rules {
+                all: true,
+                text: "Answer briefly.\n".into(),
             },
         ];
         for part in all {

@@ -102,6 +102,19 @@ pub fn list() -> Value {
             ], &["path", "text"]),
         },
         {
+            "name": "propose_rules",
+            "description": "Propose the rules agreed with the author, kept for later \
+                conversations: the whole new text of this paper's rules or of the rules \
+                for all papers (the current ones are in your instructions), with the \
+                agreed rule added and the rest kept. It shows as a card with the lines \
+                it changes; the author decides whether to apply it.",
+            "inputSchema": schema(&[
+                ("for", "string", "\"paper\": this paper's rules; \"all\": the rules \
+                    for all papers."),
+                ("text", "string", "The rules' whole new text, plain, a rule a line."),
+            ], &["for", "text"]),
+        },
+        {
             "name": "propose_replace",
             "description": "Propose one edit in many places (a notation renamed, a \
                 call written wrongly throughout) instead of a change per block: \
@@ -419,6 +432,20 @@ impl Window {
                     path: path.to_string(),
                     text: file,
                 }));
+                Ok(SHOWN.into())
+            }
+            "propose_rules" => {
+                let all = match text(args, "for")?.trim() {
+                    "paper" => false,
+                    "all" => true,
+                    other => {
+                        return Err(format!("`for` is \"paper\" or \"all\", not `{other}`."));
+                    }
+                };
+                let mut rules = text(args, "text")?.trim_end().to_string();
+                rules.push('\n');
+                self.chat
+                    .propose(&markup(&Part::Rules { all, text: rules }));
                 Ok(SHOWN.into())
             }
             "propose_replace" => {
