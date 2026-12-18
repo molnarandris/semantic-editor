@@ -18,6 +18,9 @@ const BRANCH: &str = "refs/heads/main";
 /// How often a save rebuilds the pack: every this many saves.
 const REPACK_EVERY: u32 = 8;
 
+/// Zip entries: paths and contents.
+pub type Entries = Vec<(String, Vec<u8>)>;
+
 pub struct History {
     repo: Repository,
     /// Saves since the document was opened (see [`History::repack_due`]).
@@ -160,7 +163,7 @@ impl History {
     pub fn repack_due(&self) -> bool {
         let saves = self.saves.get() + 1;
         self.saves.set(saves);
-        saves % REPACK_EVERY == 0
+        saves.is_multiple_of(REPACK_EVERY)
     }
 
     /// Delete `files` (what [`repack`] replaced) and open the repository
@@ -177,7 +180,7 @@ impl History {
     /// its objects packed again first (see [`repack`]); and the files the
     /// new pack replaces, for the history that owns the folder to
     /// [`remove`](History::remove).
-    pub fn entries(&self, repack: bool) -> Result<(Vec<(String, Vec<u8>)>, Vec<PathBuf>), String> {
+    pub fn entries(&self, repack: bool) -> Result<(Entries, Vec<PathBuf>), String> {
         let git = self.dir();
         let replaced = match repack {
             true => self::repack(&git)?,
