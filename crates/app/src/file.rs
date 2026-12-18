@@ -551,13 +551,13 @@ mod tests {
         let files = project_files(&doc);
         doc.files.insert("images/unused.svg", b"<svg/>".to_vec());
         doc.files.insert("scratch/scan.png", vec![1, 2]);
-        let mut history = History::new().unwrap();
+        let history = History::new().unwrap();
         history.commit(&snapshot(&doc), "Ada", "Saved").unwrap();
         let kept = Kept {
             chat: Some("[]".into()),
             rules: Some("Write B^L.\n".into()),
         };
-        let zip = to_zip(&doc, &history.entries().unwrap(), &kept).unwrap();
+        let zip = to_zip(&doc, &history.entries(false).unwrap().0, &kept).unwrap();
         let (back, back_history, back_kept) = from_zip(&zip).unwrap();
         assert_eq!(back_kept, kept);
         assert_eq!(

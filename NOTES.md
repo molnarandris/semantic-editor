@@ -265,7 +265,12 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **No reading of older `.sem` formats** (the user: there is one real document): a
   format change bumps `FORMAT_VERSION` and converts that document, no defaults.
 - **History in git inside the zip** (libgit2 bundled); author is the account's real
-  name with the placeholder email `none`.
+  name with the placeholder email `none`. The `.git` folder is zipped as it is (stored,
+  not compressed again); every 8th save packs its objects into one pack first (5 MB
+  `document.json` per commit: 27 MB loose vs 0.4 MB packed for FT's 66 commits; the
+  pack takes seconds). A save runs on another thread (commit, pack, zip), one at a time;
+  the old pack and loose objects are deleted on the main thread after, and the
+  repository opened again.
 - **No backslash commands in math**: names resolve when the word ends, as in Typst.
 - **Chat runs the user's Claude Code** (`claude -p` through `flatpak-spawn --host`,
   stream JSON, stateless: the conversation (saved in the `.sem` as `chat.json`, outside

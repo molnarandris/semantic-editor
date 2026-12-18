@@ -22,8 +22,9 @@ pub struct History {
     repo: Repository,
     /// Saves since the document was opened (see [`History::repack_due`]).
     saves: std::cell::Cell<u32>,
-    // Deleted (with the repository) when the history is dropped.
-    _dir: tempfile::TempDir,
+    // Deleted (with the repository) when the history is dropped; none
+    // for one opened on a folder another history owns (see `open`).
+    _dir: Option<tempfile::TempDir>,
 }
 
 /// One saved version: a commit.
@@ -53,7 +54,7 @@ impl History {
         Ok(Self {
             repo,
             saves: Default::default(),
-            _dir: dir,
+            _dir: Some(dir),
         })
     }
 
@@ -76,7 +77,19 @@ impl History {
         Ok(Self {
             repo,
             saves: Default::default(),
-            _dir: dir,
+            _dir: Some(dir),
+        })
+    }
+
+    /// The history in git folder `git` (another history's [`dir`]), left
+    /// there when this one is dropped: for a save on another thread.
+    ///
+    /// [`dir`]: History::dir
+    pub fn open(git: &Path) -> Result<Self, String> {
+        Ok(Self {
+            repo: Repository::open_bare(git).map_err(err)?,
+            saves: Default::default(),
+            _dir: None,
         })
     }
 
@@ -160,17 +173,17 @@ impl History {
         Ok(())
     }
 
-    /// The repository as zip entries, the pack rebuilt first if it is due
-    /// (see [`entries_at`], [`repack`]).
-    pub fn entries(&mut self) -> Result<Vec<(String, Vec<u8>)>, String> {
+    /// The repository as zip entries (see [`entries_at`]), with `repack`
+    /// its objects packed again first (see [`repack`]); and the files the
+    /// new pack replaces, for the history that owns the folder to
+    /// [`remove`](History::remove).
+    pub fn entries(&self, repack: bool) -> Result<(Vec<(String, Vec<u8>)>, Vec<PathBuf>), String> {
         let git = self.dir();
-        let replaced = match self.repack_due() {
-            true => repack(&git)?,
+        let replaced = match repack {
+            true => self::repack(&git)?,
             false => vec![],
         };
-        let entries = entries_at(&git, &replaced)?;
-        self.remove(&replaced)?;
-        Ok(entries)
+        Ok((entries_at(&git, &replaced)?, replaced))
     }
 
     /// The tags' refs and tag objects.
@@ -475,8 +488,8 @@ mod tests {
         assert_eq!(h.files_at(first).unwrap(), files("one"));
 
         // As it is: loose objects, no pack.
-        let mut h = h;
-        let entries = h.entries().unwrap();
+        let (entries, replaced) = h.entries(false).unwrap();
+        assert!(replaced.is_empty());
         let names: Vec<&str> = entries.iter().map(|(p, _)| p.as_str()).collect();
         assert!(names.contains(&"HEAD") && names.contains(&"config"));
         assert!(!names.iter().any(|n| n.ends_with(".pack")));
@@ -492,19 +505,29 @@ mod tests {
         assert!(back.path().exists());
     }
 
-    /// Every `REPACK_EVERY`th save packs all objects into one pack, no
-    /// loose ones left; nothing is lost, and commits go on after it.
+    /// Every `REPACK_EVERY`th save packs all objects into one pack, made
+    /// as a save on another thread makes it (its own history of the same
+    /// folder), the files it replaces removed after: no loose ones left,
+    /// nothing lost, and commits go on after it.
     #[test]
     fn repacks_now_and_then() {
         let mut h = History::new().unwrap();
         let first = h.commit(&files("one"), "Ada", "Saved").unwrap().unwrap();
         h.tag(first, "draft", "Ada").unwrap();
+        let due: Vec<bool> = (0..REPACK_EVERY).map(|_| h.repack_due()).collect();
+        assert_eq!(due.iter().filter(|&&d| d).count(), 1);
+        assert!(due[REPACK_EVERY as usize - 1]);
         for k in 1..REPACK_EVERY {
             h.commit(&files(&k.to_string()), "Ada", "Saved").unwrap();
-            h.entries().unwrap();
         }
         let versions = h.versions().unwrap();
-        let entries = h.entries().unwrap();
+        let (entries, replaced) = std::thread::scope(|s| {
+            let git = h.dir();
+            s.spawn(move || History::open(&git).unwrap().entries(true).unwrap())
+                .join()
+                .unwrap()
+        });
+        h.remove(&replaced).unwrap();
         let objects: Vec<&str> = entries
             .iter()
             .map(|(p, _)| p.as_str())

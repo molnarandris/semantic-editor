@@ -13,7 +13,7 @@ mod title_editor;
 pub(crate) mod tools;
 mod versions;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
 
@@ -73,6 +73,8 @@ pub struct Window {
     /// The document's version history (`None` if it could not be set up:
     /// saving then works without one).
     history: RefCell<Option<History>>,
+    /// A save is being made (on another thread): the next one waits.
+    saving: Cell<bool>,
     /// The open source editor dialog, if any.
     block_editor: RefCell<Option<Rc<BlockEditor>>>,
     /// The toast of the last problem gone to, replaced by the next one.
@@ -249,6 +251,7 @@ impl Window {
             imported: RefCell::new(None),
             saved: RefCell::default(),
             history: RefCell::new(None),
+            saving: Cell::new(false),
             block_editor: RefCell::new(None),
             problem_toast: RefCell::new(None),
             find_bar,

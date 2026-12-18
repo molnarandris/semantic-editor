@@ -170,34 +170,76 @@ impl Window {
         }
     }
 
+    /// Save the document into `file`. The commit, the history and the zip
+    /// are made on another thread, so the window goes on meanwhile; one
+    /// save at a time (a second waits for the first).
     async fn write(self: &Rc<Self>, file: gio::File) -> bool {
+        while self.saving.get() {
+            gtk::glib::timeout_future(std::time::Duration::from_millis(50)).await;
+        }
+        self.saving.set(true);
+        let written = self.write_now(file).await;
+        self.saving.set(false);
+        written
+    }
+
+    async fn write_now(self: &Rc<Self>, file: gio::File) -> bool {
         self.apply_block_edit();
-        let saved = super::saved_state(&self.editor.document());
+        let doc = self.editor.document().clone();
+        let saved = super::saved_state(&doc);
         // Every save that changes something is a version.
         if self.history.borrow().is_none() {
             *self.history.borrow_mut() = History::new().ok();
         }
-        let zip = {
-            let mut history = self.history.borrow_mut();
-            let mut git = vec![];
-            if let Some(history) = history.as_mut() {
-                let snapshot = file::snapshot(&self.editor.document());
-                let message = self.commit_message.take();
-                let message = message.as_deref().unwrap_or("Saved");
-                if let Err(e) = history.commit(&snapshot, &author(), message) {
-                    self.toast(&format!("Saved without a new version: {e}"));
-                }
-                match history.entries() {
-                    Ok(entries) => git = entries,
-                    Err(e) => self.toast(&format!("Saved without the versions: {e}")),
-                }
-            }
-            let kept = file::Kept {
-                chat: self.chat.to_json(),
-                rules: self.chat.paper_rules(),
-            };
-            file::to_zip(&self.editor.document(), &git, &kept)
+        let git = self
+            .history
+            .borrow()
+            .as_ref()
+            .map(|h| (h.dir(), h.repack_due()));
+        let message = self.commit_message.take();
+        let message = message.unwrap_or_else(|| "Saved".into());
+        let author = author();
+        let kept = file::Kept {
+            chat: self.chat.to_json(),
+            rules: self.chat.paper_rules(),
         };
+        let made = gio::spawn_blocking(move || {
+            let mut problems = vec![];
+            let (entries, replaced) = match &git {
+                Some((dir, repack)) => {
+                    let history = History::open(dir);
+                    let made = history.and_then(|h| {
+                        if let Err(e) = h.commit(&file::snapshot(&doc), &author, &message) {
+                            problems.push(format!("Saved without a new version: {e}"));
+                        }
+                        h.entries(*repack)
+                    });
+                    made.unwrap_or_else(|e| {
+                        problems.push(format!("Saved without the versions: {e}"));
+                        Default::default()
+                    })
+                }
+                None => Default::default(),
+            };
+            let zip = file::to_zip(&doc, &entries, &kept);
+            (zip, replaced, git.map(|g| g.0), problems)
+        })
+        .await;
+        let Ok((zip, replaced, dir, problems)) = made else {
+            self.toast("Could not save: it failed");
+            return false;
+        };
+        for problem in problems {
+            self.toast(&problem);
+        }
+        // The new pack in place of what it packed: only in the history it
+        // was made for (another document may be open since).
+        if let Some(history) = self.history.borrow_mut().as_mut()
+            && Some(history.dir()) == dir
+            && let Err(e) = history.remove(&replaced)
+        {
+            self.toast(&e);
+        }
         match async { write_file(&file, zip?).await }.await {
             Ok(()) => {
                 *self.saved.borrow_mut() = saved;
