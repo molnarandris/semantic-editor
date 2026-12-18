@@ -437,24 +437,36 @@ pub fn raw_layout(world: &BridgeWorld, page: &Page, snippet_offset: usize) -> Ra
 impl RawLayout {
     /// Map the geometry to nodes through the block's span map.
     pub fn resolve(&self, map: &SpanMap) -> BlockLayout {
+        // Marks by offset, to find a node's by its range; joined in their
+        // own order (a union in another order can differ in the last bit).
+        let mut by_offset: Vec<(usize, usize)> = self
+            .marks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.offset, i))
+            .collect();
+        by_offset.sort_unstable();
         let mut boxes = vec![];
         for (id, range) in map.entries() {
-            let rect = self
-                .marks
+            let from = by_offset.partition_point(|&(o, _)| o < range.start);
+            let to = by_offset.partition_point(|&(o, _)| o < range.end);
+            let mut inside: Vec<usize> = by_offset[from..to].iter().map(|&(_, i)| i).collect();
+            inside.sort_unstable();
+            let rect = inside
                 .iter()
-                .filter(|m| range.contains(&m.offset))
-                .map(|m| m.rect)
+                .map(|&i| self.marks[i].rect)
                 .reduce(|a, b| a.union(&b));
             if let Some(rect) = rect {
                 boxes.push((*id, rect));
             }
         }
+        let lookup = map.lookup();
         let mut glyphs = vec![];
         for &(offset, count, rect, baseline) in &self.text {
-            let Some(node) = map.innermost(offset) else {
+            let Some(node) = lookup.innermost(offset) else {
                 continue;
             };
-            let Some(start) = map.text_char_at(node, offset) else {
+            let Some(start) = lookup.text_char_at(node, offset) else {
                 continue;
             };
             glyphs.push(GlyphBox {
@@ -467,7 +479,7 @@ impl RawLayout {
         // Neighbouring glyphs of one element on a line make one run.
         let mut generated: Vec<(Option<NodeId>, Rect)> = vec![];
         for &(offset, rect) in &self.generated {
-            let node = offset.and_then(|o| map.innermost(o));
+            let node = offset.and_then(|o| lookup.innermost(o));
             match generated.last_mut() {
                 Some((n, run))
                     if *n == node
@@ -503,6 +515,52 @@ mod tests {
         let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap();
         raw_layout(&world, &doc.pages()[0], offset).resolve(&map)
+    }
+
+    /// `resolve`'s tables find what scanning every mark and entry finds.
+    #[test]
+    fn resolve_matches_scanning() {
+        let mut d = Document::empty();
+        let mut inlines = vec![];
+        for k in 0..6 {
+            inlines.push(d.text(&format!("Words {k}, and ")));
+            let (a, b) = (d.ident("a"), d.num("2"));
+            let frac = d.frac(vec![a], vec![b]);
+            let x = d.ident("x");
+            let sup = d.scripts(vec![x], Some(vec![frac]), None);
+            inlines.push(d.math(vec![sup]));
+        }
+        let block = d.paragraph(inlines);
+        let (snippet, map) = serialize_block(&block);
+        let mut world = BridgeWorld::new();
+        let (src, offset) = block_document(&Around::default(), &snippet, 200.0);
+        let doc = compile(&mut world, &src).unwrap();
+        let raw = raw_layout(&world, &doc.pages()[0], offset);
+        let layout = raw.resolve(&map);
+        let scanned: Vec<(NodeId, Rect)> = map
+            .entries()
+            .iter()
+            .filter_map(|(id, range)| {
+                let rect = raw
+                    .marks
+                    .iter()
+                    .filter(|m| range.contains(&m.offset))
+                    .map(|m| m.rect)
+                    .reduce(|a, b| a.union(&b))?;
+                Some((*id, rect))
+            })
+            .collect();
+        assert!(scanned.len() > 20);
+        assert_eq!(layout.boxes, scanned);
+        let lookup = map.lookup();
+        for at in 0..snippet.len() + 2 {
+            let node = map.innermost(at);
+            assert_eq!(lookup.innermost(at), node, "{at}");
+            if let Some(node) = node {
+                assert_eq!(lookup.text_char_at(node, at), map.text_char_at(node, at));
+            }
+        }
+        assert!(layout.glyphs.len() > 20);
     }
 
     /// The source's nodes indexed in one walk give each span the range

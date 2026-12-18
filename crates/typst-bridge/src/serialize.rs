@@ -2,6 +2,7 @@
 //! always derived. Each block serializes to a standalone snippet plus a
 //! [`SpanMap`] from node ids to byte ranges in that snippet.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use typst::syntax::ast::{self, AstNode};
@@ -127,6 +128,40 @@ fn is_empty_text(inlines: &[InlineNode]) -> bool {
 /// The Typst source of an empty math row (a visible placeholder box).
 pub const SLOT: &str = "#sem-slot()";
 
+/// The char index at `offset` in a text whose chars start at `starts`.
+fn char_at(starts: &[usize], offset: usize) -> Option<usize> {
+    let first = *starts.first()?;
+    let last = *starts.last()?;
+    if offset < first || offset > last {
+        return None;
+    }
+    Some(starts.partition_point(|&s| s <= offset).saturating_sub(1))
+}
+
+/// Lookups in a [`SpanMap`] by table (see [`SpanMap::lookup`]).
+pub struct SpanLookup<'a> {
+    /// By byte offset: the innermost node there, with its range's length.
+    innermost: Vec<Option<(NodeId, usize)>>,
+    /// Each text inline's char starts.
+    texts: HashMap<NodeId, &'a [usize]>,
+}
+
+impl SpanLookup<'_> {
+    /// See [`SpanMap::innermost`].
+    pub fn innermost(&self, offset: usize) -> Option<NodeId> {
+        self.innermost
+            .get(offset)
+            .copied()
+            .flatten()
+            .map(|(id, _)| id)
+    }
+
+    /// See [`SpanMap::text_char_at`].
+    pub fn text_char_at(&self, id: NodeId, offset: usize) -> Option<usize> {
+        char_at(self.texts.get(&id)?, offset)
+    }
+}
+
 /// Maps node ids to byte ranges of the snippet they were serialized into.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpanMap {
@@ -164,12 +199,30 @@ impl SpanMap {
     /// (escapes count as one char).
     pub fn text_char_at(&self, id: NodeId, offset: usize) -> Option<usize> {
         let (_, starts) = self.texts.iter().find(|(n, _)| *n == id)?;
-        let first = *starts.first()?;
-        let last = *starts.last()?;
-        if offset < first || offset > last {
-            return None;
+        char_at(starts, offset)
+    }
+
+    /// [`innermost`](Self::innermost) and
+    /// [`text_char_at`](Self::text_char_at) for many offsets: tables made
+    /// once (searching every entry per glyph was quadratic in a long block).
+    pub fn lookup(&self) -> SpanLookup<'_> {
+        let end = self.entries.iter().map(|(_, r)| r.end).max().unwrap_or(0);
+        let mut innermost: Vec<Option<(NodeId, usize)>> = vec![None; end];
+        // Later entries win ties, as in `innermost`.
+        for (id, range) in &self.entries {
+            for slot in &mut innermost[range.clone()] {
+                if slot.is_none_or(|(_, len)| range.len() <= len) {
+                    *slot = Some((*id, range.len()));
+                }
+            }
         }
-        Some(starts.partition_point(|&s| s <= offset).saturating_sub(1))
+        let texts = self
+            .texts
+            .iter()
+            .rev()
+            .map(|(id, starts)| (*id, starts.as_slice()))
+            .collect();
+        SpanLookup { innermost, texts }
     }
 
     /// Source byte offset of char `index` in text inline `id`.
