@@ -1,5 +1,5 @@
-//! The space between blocks: measured from Typst per header (on a thread
-//! of its own, it takes a tenth of a second), shared by all editors.
+//! The space between blocks: measured from Typst per header (on another
+//! thread, `gio::spawn_blocking`: a tenth of a second), shared by all editors.
 
 use typst_bridge::BridgeWorld;
 use typst_bridge::spacing::{SpaceKind, Spacing};
@@ -23,7 +23,8 @@ fn spacing_for(header: &str, envs: Vec<String>, files: &model::Files) -> Option<
     }
     SPACINGS.with_borrow_mut(|s| s.insert(key.clone(), None));
     let files = files.clone();
-    std::thread::spawn(move || {
+    let (header, envs) = key.clone();
+    let measured = gtk::gio::spawn_blocking(move || {
         let mut kinds = vec![
             SpaceKind::Paragraph,
             SpaceKind::Heading(1),
@@ -33,18 +34,21 @@ fn spacing_for(header: &str, envs: Vec<String>, files: &model::Files) -> Option<
             SpaceKind::Item,
             SpaceKind::Other,
         ];
-        kinds.extend(key.1.iter().cloned().map(SpaceKind::Env));
+        kinds.extend(envs.into_iter().map(SpaceKind::Env));
         let mut world = BridgeWorld::new();
         world.set_files(files);
-        let spacing = Spacing::measure(&mut world, &key.0, &kinds);
-        glib::MainContext::default().invoke(move || {
-            SPACINGS.with_borrow_mut(|s| s.insert(key, Some(Rc::new(spacing))));
-            let editors: Vec<_> =
-                EDITORS.with_borrow(|e| e.values().filter_map(|w| w.upgrade()).collect());
-            for editor in editors {
-                editor.imp().refresh_gaps();
-            }
-        });
+        Spacing::measure(&mut world, &header, &kinds)
+    });
+    glib::spawn_future_local(async move {
+        let Ok(spacing) = measured.await else {
+            return;
+        };
+        SPACINGS.with_borrow_mut(|s| s.insert(key, Some(Rc::new(spacing))));
+        let editors: Vec<_> =
+            EDITORS.with_borrow(|e| e.values().filter_map(|w| w.upgrade()).collect());
+        for editor in editors {
+            editor.imp().refresh_gaps();
+        }
     });
     None
 }
