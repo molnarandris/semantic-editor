@@ -136,7 +136,12 @@ Learned the hard way (blurry text that Typesetter did not have):
   editor, so the caret has a glyph and a line. A zero-width space does not work
   (Typst drops it when shaping).
 - Caret stops (`caret.rs`) are pure geometry, testable without GTK; cached per block
-  view and reset when the block is resubmitted or a render arrives.
+  view and reset when the block is resubmitted or a render arrives. They are made per
+  part (an environment's or item's title, then each block in it; `caret::part_ids`),
+  kept by the part's block revision until a new layout: typing in a lemma recomputes
+  one paragraph's stops, and the caret alone needs only its own part.
+- `BlockLayout` indexes boxes and glyphs by node and glyphs by line once per render
+  (`indexed`): searching them per node made a large lemma's stops quadratic.
 
 ## Typst facts (measured)
 
@@ -327,6 +332,13 @@ Learned the hard way (blurry text that Typesetter did not have):
 - **No widget-tree changes inside a focus handler**: removing the widget losing focus
   makes GTK loop forever (frozen window); defer with `idle_add_local_once`. A hung app:
   `journalctl --user`, `eu-stack -p` + `eu-addr2line` on `build-dir/files/lib/debug`.
+- **Edits drive what is prepared again**: `History` gives every block an edit
+  changed (and the blocks around it) the edit's number (`Editor::revision`); a block's
+  serialized Typst, labels and references (`jobs::Prepared`) are made again only when
+  that number or its list place changed, or it holds an open or failed piece.
+  Serializing all ~400 blocks per keystroke was a quarter of the typing time in FT.
+  The `Around` compare still runs over every block, so a renamed label or shifted
+  numbers reach the others.
 - **`SemEditor::document()` is a `Ref`**: copy out what is needed before
   `set_document` on the same editor (holding it panicked at startup).
 
