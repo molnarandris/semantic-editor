@@ -1353,6 +1353,34 @@ impl Document {
         self.blocks.iter().find(|b| holds(b)).map(|b| b.id)
     }
 
+    /// The blocks that are or hold node `id` (a block, or an inline, row
+    /// or math node in one): the top-level block first, the innermost
+    /// last; empty if there is no such node.
+    pub fn block_chain(&self, id: NodeId) -> Vec<NodeId> {
+        fn holds(b: &BlockNode, id: NodeId) -> bool {
+            b.id == id
+                || b.kind
+                    .text_inlines()
+                    .is_some_and(|v| inlines_contain(v, id))
+                || b.rows()
+                    .into_iter()
+                    .any(|r| r.find_row(id).is_some() || r.find_node(id).is_some())
+        }
+        fn chain(blocks: &[BlockNode], id: NodeId, out: &mut Vec<NodeId>) -> bool {
+            for b in blocks {
+                out.push(b.id);
+                if holds(b, id) || b.kind.body().is_some_and(|body| chain(body, id, out)) {
+                    return true;
+                }
+                out.pop();
+            }
+            false
+        }
+        let mut out = vec![];
+        chain(&self.blocks, id, &mut out);
+        out
+    }
+
     /// Index of the top-level block that is or contains `id`.
     pub fn top_index(&self, id: NodeId) -> Option<usize> {
         self.blocks.iter().position(|b| b.contains(id))

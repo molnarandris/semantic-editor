@@ -3350,3 +3350,45 @@ fn edits_count_changes_only() {
     e.move_left();
     assert_eq!(e.edits(), finished);
 }
+
+/// An edit marks the blocks it changes with its number: typing in a
+/// lemma's paragraph marks that paragraph and the lemma, not the other
+/// paragraph or the other blocks; undo and redo mark them again; the
+/// header has its own revision.
+#[test]
+fn revisions_follow_edits() {
+    let mut d = Document::empty();
+    let (t, u) = (d.text("Before"), d.text("After"));
+    d.blocks = vec![d.paragraph(vec![t]), d.paragraph(vec![u])];
+    let mut e = Editor::new(d);
+    caret_at(&mut e, 0, 0, 6);
+    e.enter();
+    e.insert_text("#lemma");
+    e.insert_text(" ");
+    e.insert_text("First.");
+    e.enter();
+    e.insert_text("Second.");
+    let lemma = e.doc().blocks[1].id;
+    let body = e.doc().blocks[1].kind.body().unwrap().clone();
+    let (first, second) = (body[0].id, body[1].id);
+    let other = e.doc().blocks[2].id;
+    let before = (e.revision(first), e.revision(other));
+
+    e.insert_text("!");
+    let typed = e.edits();
+    assert_eq!(e.revision(second), typed);
+    assert_eq!(e.revision(lemma), typed);
+    assert_eq!((e.revision(first), e.revision(other)), before);
+
+    assert!(e.undo());
+    assert_eq!(e.revision(second), e.edits());
+    assert_eq!(e.revision(lemma), e.edits());
+    assert!(e.redo());
+    assert_eq!(e.revision(second), e.edits());
+    assert_eq!(e.revision(first), before.0);
+
+    assert_eq!(e.header_revision(), 0);
+    assert!(e.set_header("#set text(size: 12pt)"));
+    assert_eq!(e.header_revision(), e.edits());
+    assert_eq!(e.revision(second), e.edits() - 1);
+}

@@ -488,6 +488,16 @@ impl Editor {
         self.history.edits()
     }
 
+    /// The edit that last changed block `id` (see [`History::revision`]).
+    pub fn revision(&self, id: NodeId) -> u64 {
+        self.history.revision(id)
+    }
+
+    /// The edit that last changed the header.
+    pub fn header_revision(&self) -> u64 {
+        self.history.header_revision()
+    }
+
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
     }
