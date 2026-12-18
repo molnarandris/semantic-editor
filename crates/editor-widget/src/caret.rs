@@ -8,9 +8,11 @@
 //! middle of an empty slot; positions in a row span the row's height.
 
 use model::{
-    Block, BlockNode, CursorPath, Document, Inline, MathKind, MathNode, MathRow, Step, Target,
+    Block, BlockNode, CursorPath, Document, Inline, MathKind, MathNode, MathRow, NodeId, Step,
+    Target,
 };
 use std::collections::HashMap;
+use std::rc::Rc;
 use typst_bridge::{BlockLayout, Rect};
 
 /// Advance used for chars that produced no glyph, in pt (≈ a space at 11 pt).
@@ -55,38 +57,45 @@ pub const PILL_CHAR_PT: f64 = 4.6;
 
 /// All caret positions of a block, in document order.
 pub fn stops(block: &BlockNode, layout: Option<&BlockLayout>) -> Vec<Stop> {
-    let mut out = layout.map_or(vec![], |l| block_stops(block, l, true));
-    if out.is_empty() {
-        // Not rendered yet, or no text (an empty paragraph or heading).
-        let mut block = block;
-        while let Some(first) = block.kind.body().and_then(|b| b.first()) {
-            block = first;
-        }
-        let start = match block.kind.own_inlines() {
-            Some(_) => vec![Step::Index(0)],
-            None => vec![],
-        };
-        let baseline = layout.map_or(EMPTY_BOTTOM_PT * 0.8, |l| l.baseline.max(1.0));
-        // An empty heading still shows its number: typed text goes after it.
-        let x = layout
-            .and_then(|l| l.box_of(block.id))
-            .map_or(0.0, |r| r.right() + SPACE_PT);
-        out.push(Stop {
-            cursor: CursorPath {
-                block: block.id,
-                path: start,
-                offset: 0,
-            },
-            x,
-            top: EMPTY_TOP_PT,
-            bottom: EMPTY_BOTTOM_PT,
-            line: baseline,
-            depth: 0,
-            edge: false,
-            tab: false,
-        });
+    let Some(l) = layout else {
+        return vec![empty_stop(block, None)];
+    };
+    let parts: Vec<Rc<[Stop]>> = (0..part_ids(block).len())
+        .map(|k| part_stops(block, k, l).into())
+        .collect();
+    assemble(block, &parts, l)
+}
+
+/// The one stop of a block not rendered yet, or without text (an empty
+/// paragraph or heading): at the start of its first leaf.
+fn empty_stop(block: &BlockNode, layout: Option<&BlockLayout>) -> Stop {
+    let mut block = block;
+    while let Some(first) = block.kind.body().and_then(|b| b.first()) {
+        block = first;
     }
-    out
+    let start = match block.kind.own_inlines() {
+        Some(_) => vec![Step::Index(0)],
+        None => vec![],
+    };
+    let baseline = layout.map_or(EMPTY_BOTTOM_PT * 0.8, |l| l.baseline.max(1.0));
+    // An empty heading still shows its number: typed text goes after it.
+    let x = layout
+        .and_then(|l| l.box_of(block.id))
+        .map_or(0.0, |r| r.right() + SPACE_PT);
+    Stop {
+        cursor: CursorPath {
+            block: block.id,
+            path: start,
+            offset: 0,
+        },
+        x,
+        top: EMPTY_TOP_PT,
+        bottom: EMPTY_BOTTOM_PT,
+        line: baseline,
+        depth: 0,
+        edge: false,
+        tab: false,
+    }
 }
 
 fn stop(
@@ -532,22 +541,91 @@ fn block_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
                 (false, Some(r)) => r,
                 (false, None) => return inner,
             };
-            let (Some(first), Some(last)) = (inner.first(), inner.last()) else {
-                return inner;
-            };
-            // Just before and after it, outside its outline: on its first and
-            // last line.
-            let edge = |offset, x, s: &Stop| Stop {
-                edge: true,
-                ..stop(block, vec![], offset, x, s.top, s.bottom, s.line)
-            };
-            let before = edge(0, r.x - EDGE_GAP_PT, first);
-            let after = edge(1, r.right() + EDGE_GAP_PT, last);
-            let mut out = vec![before];
-            out.extend(inner);
-            out.push(after);
-            out
+            with_edges(block, r, inner)
         }
+    }
+}
+
+/// Environment `block`'s stops `inner` with the stops just before and
+/// after it, outside its outline (box `r`): on its first and last line.
+fn with_edges(block: &BlockNode, r: Rect, inner: Vec<Stop>) -> Vec<Stop> {
+    let (Some(first), Some(last)) = (inner.first(), inner.last()) else {
+        return inner;
+    };
+    let edge = |offset, x, s: &Stop| Stop {
+        edge: true,
+        ..stop(block, vec![], offset, x, s.top, s.bottom, s.line)
+    };
+    let before = edge(0, r.x - EDGE_GAP_PT, first);
+    let after = edge(1, r.right() + EDGE_GAP_PT, last);
+    let mut out = vec![before];
+    out.extend(inner);
+    out.push(after);
+    out
+}
+
+/// The parts of a top-level block's stops, each computed on its own (so
+/// only the part an edit changed is computed again): an environment's or
+/// item's title or term, then each block of its body; any other block is
+/// one part. Each part by the id of the block it follows (its revision
+/// says when it changed): the title's or term's by the container's.
+pub fn part_ids(block: &BlockNode) -> Vec<NodeId> {
+    let body = match &block.kind {
+        Block::Env { body, .. } | Block::Item { body, .. } => body,
+        _ => return vec![block.id],
+    };
+    std::iter::once(block.id)
+        .chain(body.iter().map(|b| b.id))
+        .collect()
+}
+
+/// Part `k` of top-level block `block`'s stops (see [`part_ids`]).
+pub fn part_stops(block: &BlockNode, k: usize, l: &BlockLayout) -> Vec<Stop> {
+    match (&block.kind, k) {
+        (Block::Env { title: inlines, .. } | Block::Item { term: inlines, .. }, 0) => {
+            inline_stops(block, inlines, l)
+        }
+        (Block::Env { body, .. } | Block::Item { body, .. }, k) => {
+            body.get(k - 1).map_or(vec![], |b| block_stops(b, l, false))
+        }
+        _ => block_stops(block, l, true),
+    }
+}
+
+/// The part of top-level block `block` the caret at `cursor` is in, if
+/// it is in one (not at an environment's edge).
+pub fn part_of(block: &BlockNode, cursor: &CursorPath) -> Option<usize> {
+    let Some(body) = block.kind.body() else {
+        return Some(0);
+    };
+    if cursor.block == block.id {
+        // In the title or term; at an edge (no path) in none.
+        return (!cursor.path.is_empty()).then_some(0);
+    }
+    body.iter()
+        .position(|b| b.contains(cursor.block))
+        .map(|k| k + 1)
+}
+
+/// All caret positions of top-level block `block` from its parts (see
+/// [`part_ids`]), in document order.
+pub fn assemble(block: &BlockNode, parts: &[Rc<[Stop]>], l: &BlockLayout) -> Vec<Stop> {
+    let inner: Vec<Stop> = parts.iter().flat_map(|p| p.iter().cloned()).collect();
+    let out = match &block.kind {
+        Block::Env { .. } => {
+            let page = Rect {
+                x: 0.0,
+                y: 0.0,
+                w: l.width,
+                h: l.height,
+            };
+            with_edges(block, page, inner)
+        }
+        _ => inner,
+    };
+    match out.is_empty() {
+        true => vec![empty_stop(block, Some(l))],
+        false => out,
     }
 }
 
@@ -937,20 +1015,34 @@ pub fn find<'a>(
     cursor: &CursorPath,
     positions: impl FnOnce() -> Vec<CursorPath>,
 ) -> Option<&'a Stop> {
+    let (found, known) = find_shown(stops, cursor, positions);
+    found.or_else(|| known.then(|| stops.first()).flatten())
+}
+
+/// The stop of `cursor`, else of the nearest earlier position shown (see
+/// [`find`]); `None` if no earlier one is. And whether `cursor` is one of
+/// `positions` (if it is not shown).
+pub fn find_shown<'a>(
+    stops: &'a [Stop],
+    cursor: &CursorPath,
+    positions: impl FnOnce() -> Vec<CursorPath>,
+) -> (Option<&'a Stop>, bool) {
     if let Some(stop) = stops.iter().find(|s| s.cursor == *cursor) {
-        return Some(stop);
+        return (Some(stop), true);
     }
     let positions = positions();
-    let at = positions.iter().position(|p| p == cursor)?;
+    let Some(at) = positions.iter().position(|p| p == cursor) else {
+        return (None, false);
+    };
     let mut shown: HashMap<&CursorPath, &Stop> = HashMap::new();
     for stop in stops {
         shown.entry(&stop.cursor).or_insert(stop);
     }
-    positions[..at]
+    let found = positions[..at]
         .iter()
         .rev()
-        .find_map(|p| shown.get(p).copied())
-        .or_else(|| stops.first())
+        .find_map(|p| shown.get(p).copied());
+    (found, true)
 }
 
 /// Lines of a block: indices into `stops`, grouped by baseline, top to bottom.
@@ -1203,7 +1295,12 @@ mod tests {
     fn layout_of(block: &BlockNode, width: f64) -> BlockLayout {
         let mut world = BridgeWorld::new();
         let (snippet, map) = serialize_block(block);
-        let (src, offset) = block_document(&Around::default(), &snippet, width);
+        // An environment as a framed block.
+        let around = Around {
+            header: "#let lemma(body) = block(stroke: 0.5pt, inset: 4pt, body)".into(),
+            ..Around::default()
+        };
+        let (src, offset) = block_document(&around, &snippet, width);
         let doc = compile(&mut world, &src).unwrap();
         raw_layout(&world, &doc.pages()[0], offset).resolve(&map)
     }
@@ -1262,6 +1359,49 @@ mod tests {
                 let scanned: Vec<_> = l.glyphs.iter().filter(|g| g.node == id).collect();
                 assert_eq!(l.glyphs_of(id).collect::<Vec<_>>(), scanned);
                 assert_eq!(l.line_near(r), line_near_scanning(&l, r));
+            }
+        }
+    }
+
+    /// Stops made from parts (see [`part_ids`]) equal those of the whole
+    /// block at once, and the caret's part alone finds what the whole
+    /// block's stops find.
+    #[test]
+    fn parts_match_whole_blocks() {
+        let mut d = Document::empty();
+        let text = d.text("Let ");
+        let (x, two) = (d.ident("x"), d.num("2"));
+        let sup = d.scripts(vec![x], Some(vec![two]), None);
+        let math = d.math(vec![sup]);
+        let more = d.text(" be big, bigger than anything said before here.");
+        let first = d.paragraph(vec![text, math, more]);
+        let (a, b) = (d.ident("a"), d.ident("b"));
+        let display = d.display(vec![a, b]);
+        let then = d.text("Then it follows.");
+        let second = d.paragraph(vec![then]);
+        let lemma = d.env("lemma", vec![first.clone(), display.clone(), second]);
+        let one = d.text("one item");
+        let one = d.paragraph(vec![one]);
+        let item = d.item(model::ListKind::Numbered, vec![one]);
+        let empty = d.paragraph(vec![]);
+        let empty_lemma = d.env("lemma", vec![empty.clone()]);
+        for block in [lemma, item, first, display, empty, empty_lemma] {
+            let l = layout_of(&block, 200.0);
+            let mut whole = block_stops(&block, &l, true);
+            if whole.is_empty() {
+                whole.push(empty_stop(&block, Some(&l)));
+            }
+            assert_eq!(stops(&block, Some(&l)), whole, "{:?}", block.kind);
+            for cursor in Document::empty().positions(&block) {
+                let found = find(&whole, &cursor, || Document::empty().positions(&block));
+                let Some(k) = part_of(&block, &cursor) else {
+                    continue;
+                };
+                let part = part_stops(&block, k, &l);
+                let positions = || Document::empty().positions(&block);
+                if let Some(stop) = find_shown(&part, &cursor, positions).0 {
+                    assert_eq!(Some(stop), found, "{cursor:?}");
+                }
             }
         }
     }

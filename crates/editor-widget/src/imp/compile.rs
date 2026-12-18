@@ -391,6 +391,7 @@ impl SemEditor {
             view.texture_ppp = rendered.pixel_per_pt;
             view.layout = Some(rendered.layout);
             view.stops = OnceCell::new();
+            view.parts.get_mut().clear();
         }
         self.keep_in_place(anchor);
         let obj = self.obj();
@@ -537,6 +538,7 @@ impl SemEditor {
             }
             view.shown = result.generation;
             view.stops = OnceCell::new();
+            view.parts.get_mut().clear();
             let latest = result.generation == view.submitted;
             let mut retargeted = false;
             let mut blamed = false;

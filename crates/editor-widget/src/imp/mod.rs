@@ -94,11 +94,34 @@ struct BlockView {
     broken: Option<u64>,
     /// Caret stops from the block and its layout; reset when either changes.
     stops: OnceCell<Rc<[Stop]>>,
+    /// The parts they are made of (see `caret::part_ids`), by the id of
+    /// the block each follows, with its revision then: an edit makes only
+    /// its part again; a new layout makes all again.
+    parts: RefCell<HashMap<NodeId, Part>>,
     /// The block prepared for its job (see `jobs::PreparedCache`).
     prepared: jobs::PreparedCache,
     /// Space to the next block, pt: what Typst puts between the two (see
     /// `refresh_gaps`).
     gap: f64,
+}
+
+/// Caret stops of a part of a block, with the revision they follow.
+type Part = (u64, Rc<[Stop]>);
+
+/// Part `k` of `block`'s caret stops (see `caret::part_ids`), from the
+/// view's cache if the block it follows is unchanged since.
+fn part(ed: &Editor, block: &BlockNode, view: &BlockView, k: usize, l: &BlockLayout) -> Rc<[Stop]> {
+    let id = caret::part_ids(block)[k];
+    let revision = ed.revision(id);
+    let mut parts = view.parts.borrow_mut();
+    match parts.get(&id) {
+        Some((r, stops)) if *r == revision => stops.clone(),
+        _ => {
+            let stops: Rc<[Stop]> = caret::part_stops(block, k, l).into();
+            parts.insert(id, (revision, stops.clone()));
+            stops
+        }
+    }
 }
 
 /// A code piece or call that failed to compile (`jobs::failing_source`).
@@ -133,6 +156,7 @@ impl BlockView {
             error: None,
             broken: None,
             stops: OnceCell::new(),
+            parts: RefCell::default(),
             prepared: None,
             gap: BLOCK_SPACING_PT,
         }
@@ -1005,7 +1029,15 @@ impl SemEditor {
                 .clone(),
             (Some(block), Some(view)) => view
                 .stops
-                .get_or_init(|| caret::stops(block, view.layout.as_ref()).into())
+                .get_or_init(|| match &view.layout {
+                    Some(l) => {
+                        let parts: Vec<Rc<[Stop]>> = (0..caret::part_ids(block).len())
+                            .map(|k| part(&ed, block, view, k, l))
+                            .collect();
+                        caret::assemble(block, &parts, l).into()
+                    }
+                    None => caret::stops(block, None).into(),
+                })
                 .clone(),
             _ => Rc::from([]),
         }
@@ -1039,6 +1071,12 @@ impl SemEditor {
         // Views are per top-level block; an environment's view has the
         // stops of the blocks inside it.
         let index = self.editor.borrow().doc().top_index(caret.block)?;
+        // Only the part the caret is in (an edit made the others' stops
+        // again only if it changed them); the whole block if nothing in
+        // that part is shown up to the caret.
+        if let Some(stop) = self.caret_part_stop(index, &caret) {
+            return Some((index, stop));
+        }
         let stops = self.block_stops(index);
         let positions = || {
             let ed = self.editor.borrow();
@@ -1046,6 +1084,22 @@ impl SemEditor {
         };
         let stop = caret::find(&stops, &caret, positions)?.clone();
         Some((index, stop))
+    }
+
+    /// The stop of `caret` (or the nearest one before it) in its part of
+    /// block `index` (see `caret::part_ids`), if one there is shown.
+    fn caret_part_stop(&self, index: usize, caret: &CursorPath) -> Option<Stop> {
+        let ed = self.editor.borrow();
+        let views = self.views.borrow();
+        let (block, view) = (ed.doc().blocks.get(index)?, views.get(index)?);
+        if view.broken.is_some() || view.stops.get().is_some() {
+            return None; // Its stops are there already.
+        }
+        let l = view.layout.as_ref()?;
+        let k = caret::part_of(block, caret)?;
+        let stops = part(&ed, block, view, k, l);
+        let positions = || ed.doc().positions(block);
+        caret::find_shown(&stops, caret, positions).0.cloned()
     }
 
     /// The caret in widget coordinates.
