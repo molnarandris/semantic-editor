@@ -11,7 +11,7 @@ use std::ops::Range;
 use model::NodeId;
 use serde::{Deserialize, Serialize};
 use typst::layout::{Abs, Frame, FrameItem, Point, Transform};
-use typst::syntax::Span;
+use typst::syntax::{LinkedNode, Span, SpanKind};
 use typst::{World, WorldExt};
 use typst_layout::Page;
 
@@ -212,6 +212,10 @@ struct Walker<'a> {
     world: &'a BridgeWorld,
     /// Source range of a span, and whether it is a leaf (source text).
     ranges: HashMap<Span, Option<(Range<usize>, bool)>>,
+    /// Every node of the compiled source by its span, with its range and
+    /// whether it is a leaf: made in one walk the first time it is needed
+    /// (finding each span from the root was quadratic in a long block).
+    nodes: Option<HashMap<Span, (Range<usize>, bool)>>,
     marks: Vec<Mark>,
     /// Text glyphs: (source offset, cluster char count, rect, baseline).
     text: Vec<(usize, usize, Rect, f64)>,
@@ -234,6 +238,10 @@ impl Walker<'_> {
                 // (ctheorems' "Proof.") has offsets in that file.
                 if span.id() != Some(world.main()) {
                     return None;
+                }
+                if let SpanKind::Number { .. } = span.get() {
+                    let nodes = self.nodes.get_or_insert_with(|| source_nodes(world));
+                    return nodes.get(&span).cloned();
                 }
                 let range = world.range(span)?;
                 let leaf = world
@@ -356,6 +364,22 @@ pub struct RawLayout {
     generated: Vec<(Option<usize>, Rect)>,
 }
 
+/// Every node of `world`'s main source by its span: its range and whether
+/// it is a leaf.
+fn source_nodes(world: &BridgeWorld) -> HashMap<Span, (Range<usize>, bool)> {
+    fn add(node: &LinkedNode, out: &mut HashMap<Span, (Range<usize>, bool)>) {
+        out.insert(node.span(), (node.range(), node.children().len() == 0));
+        for child in node.children() {
+            add(&child, out);
+        }
+    }
+    let mut out = HashMap::new();
+    if let Ok(source) = world.source(world.main()) {
+        add(&LinkedNode::new(source.root()), &mut out);
+    }
+    out
+}
+
 /// Extract the raw geometry of a compiled block page. `snippet_offset` is the
 /// byte offset of the snippet in the compiled source.
 pub fn raw_layout(world: &BridgeWorld, page: &Page, snippet_offset: usize) -> RawLayout {
@@ -363,6 +387,7 @@ pub fn raw_layout(world: &BridgeWorld, page: &Page, snippet_offset: usize) -> Ra
     let mut walker = Walker {
         world,
         ranges: HashMap::new(),
+        nodes: None,
         marks: vec![],
         text: vec![],
         generated: vec![],
@@ -478,6 +503,33 @@ mod tests {
         let (src, offset) = block_document(&Around::default(), &snippet, 300.0);
         let doc = compile(&mut world, &src).unwrap();
         raw_layout(&world, &doc.pages()[0], offset).resolve(&map)
+    }
+
+    /// The source's nodes indexed in one walk give each span the range
+    /// and leaf flag that finding it from the root gives.
+    #[test]
+    fn source_nodes_match_finding() {
+        let mut d = Document::empty();
+        let text = d.text("Some words and ");
+        let (x, two) = (d.ident("x"), d.num("2"));
+        let sup = d.scripts(vec![x], Some(vec![two]), None);
+        let math = d.math(vec![sup]);
+        let block = d.paragraph(vec![text, math]);
+        let (snippet, _) = serialize_block(&block);
+        let around = Around {
+            header: crate::DEFAULT_HEADER.into(),
+            ..Around::default()
+        };
+        let mut world = BridgeWorld::new();
+        let (src, _) = block_document(&around, &snippet, 300.0);
+        compile(&mut world, &src).unwrap();
+        let nodes = source_nodes(&world);
+        let source = world.source(world.main()).unwrap();
+        assert!(nodes.len() > 50, "{} nodes", nodes.len());
+        for (&span, info) in &nodes {
+            let leaf = source.find(span).unwrap().children().len() == 0;
+            assert_eq!(Some(info.clone()), world.range(span).map(|r| (r, leaf)));
+        }
     }
 
     /// The number of a numbered heading has no node: no glyph boxes, so the
