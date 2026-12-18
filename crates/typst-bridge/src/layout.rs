@@ -91,11 +91,103 @@ pub struct BlockLayout {
     /// number, a theorem's "Lemma 3."), merged into runs: the node of the
     /// element it was made for, or none (a package's text).
     pub generated: Vec<(Option<NodeId>, Rect)>,
+    /// Where each node's (first) box is in `boxes`.
+    box_index: HashMap<NodeId, usize>,
+    /// Each node's glyphs: indices into `glyphs`, in order.
+    glyph_index: HashMap<NodeId, Vec<usize>>,
+    /// The glyphs' lines: top, bottom and the indices of the glyphs on a
+    /// baseline.
+    bands: Vec<(f64, f64, Vec<usize>)>,
 }
 
 impl BlockLayout {
+    /// A layout with its indexes (built once, so lookups do not scan).
+    fn indexed(
+        width: f64,
+        height: f64,
+        baseline: f64,
+        boxes: Vec<(NodeId, Rect)>,
+        glyphs: Vec<GlyphBox>,
+        generated: Vec<(Option<NodeId>, Rect)>,
+    ) -> Self {
+        let mut box_index = HashMap::new();
+        for (i, (id, _)) in boxes.iter().enumerate() {
+            box_index.entry(*id).or_insert(i);
+        }
+        let mut glyph_index: HashMap<NodeId, Vec<usize>> = HashMap::new();
+        let mut bands: Vec<(f64, f64, Vec<usize>)> = vec![];
+        let mut by_baseline: HashMap<u64, usize> = HashMap::new();
+        for (i, g) in glyphs.iter().enumerate() {
+            glyph_index.entry(g.node).or_default().push(i);
+            let band = *by_baseline.entry(g.baseline.to_bits()).or_insert_with(|| {
+                bands.push((g.rect.y, g.rect.bottom(), vec![]));
+                bands.len() - 1
+            });
+            let (top, bottom, members) = &mut bands[band];
+            *top = top.min(g.rect.y);
+            *bottom = bottom.max(g.rect.bottom());
+            members.push(i);
+        }
+        Self {
+            width,
+            height,
+            baseline,
+            boxes,
+            glyphs,
+            generated,
+            box_index,
+            glyph_index,
+            bands,
+        }
+    }
+
     pub fn box_of(&self, id: NodeId) -> Option<Rect> {
-        self.boxes.iter().find(|(n, _)| *n == id).map(|(_, r)| *r)
+        self.box_index.get(&id).map(|&i| self.boxes[i].1)
+    }
+
+    /// The glyphs of node `id`, in order.
+    pub fn glyphs_of(&self, id: NodeId) -> impl Iterator<Item = &GlyphBox> {
+        self.glyph_index
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.glyphs[i])
+    }
+
+    /// The baseline of the text line box `r` sits on: of the glyphs across
+    /// its middle, the one horizontally nearest it (the first if several
+    /// are as near); without one the box's bottom, without any text the
+    /// first baseline.
+    pub fn line_near(&self, r: Rect) -> f64 {
+        let cy = r.y + r.h / 2.0;
+        let mut across: Vec<usize> = self
+            .bands
+            .iter()
+            .filter(|(top, bottom, _)| *top <= cy && cy <= *bottom)
+            .flat_map(|(_, _, members)| members.iter().copied())
+            .filter(|&i| {
+                let g = &self.glyphs[i].rect;
+                g.y <= cy && cy <= g.bottom()
+            })
+            .collect();
+        across.sort_unstable();
+        let distance = |g: &GlyphBox| {
+            (g.rect.x - r.x)
+                .abs()
+                .min((g.rect.right() - r.right()).abs())
+        };
+        across
+            .iter()
+            .map(|&i| &self.glyphs[i])
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .map_or(
+                if self.glyphs.is_empty() {
+                    self.baseline
+                } else {
+                    r.bottom()
+                },
+                |g| g.baseline,
+            )
     }
 
     /// The smallest node box containing the point.
@@ -362,14 +454,14 @@ impl RawLayout {
                 _ => generated.push((node, rect)),
             }
         }
-        BlockLayout {
-            width: self.width,
-            height: self.height,
-            baseline: self.baseline,
+        BlockLayout::indexed(
+            self.width,
+            self.height,
+            self.baseline,
             boxes,
             glyphs,
             generated,
-        }
+        )
     }
 }
 

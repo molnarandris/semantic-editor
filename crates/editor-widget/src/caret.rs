@@ -200,7 +200,7 @@ fn row_stops(
         }
     }
     let wrapped = wraps.len() > 1;
-    let wrap_lines: Vec<f64> = wraps.iter().map(|r| line_near(l, *r)).collect();
+    let wrap_lines: Vec<f64> = wraps.iter().map(|r| l.line_near(*r)).collect();
     let at_wrap = |path: Vec<Step>, offset, x, g: usize| {
         let r = wraps[g];
         Stop {
@@ -353,7 +353,7 @@ fn code_stops(
     place: impl Fn(usize, f64, Rect, f64) -> Stop,
 ) -> Vec<Stop> {
     let mut slots: Vec<Option<Stop>> = vec![None; len + 1];
-    for g in l.glyphs.iter().filter(|g| g.node == id) {
+    for g in l.glyphs_of(id) {
         let n = g.chars.len().max(1);
         for k in 0..=n {
             let x = g.rect.x + g.rect.w * k as f64 / n as f64;
@@ -466,7 +466,7 @@ fn block_stops(block: &BlockNode, l: &BlockLayout, top: bool) -> Vec<Stop> {
                         .reduce(|a, b| a.union(&b))
                 });
             let line = match (top, first.or_else(|| l.box_of(block.id))) {
-                (false, Some(r)) => line_near(l, r),
+                (false, Some(r)) => l.line_near(r),
                 _ => l.baseline,
             };
             let mut v = vec![];
@@ -609,7 +609,7 @@ fn list_stops(
                         let Some(r) = l.box_of(inline.id) else {
                             continue;
                         };
-                        let s = stop(block, vec![], 0, r.x, r.y, r.bottom(), line_near(l, r));
+                        let s = stop(block, vec![], 0, r.x, r.y, r.bottom(), l.line_near(r));
                         let e = Stop {
                             x: r.right(),
                             ..s.clone()
@@ -639,7 +639,7 @@ fn list_stops(
             }
             Inline::Text(_) | Inline::Raw(_) => {
                 let slots = &mut per[i];
-                let glyphs = l.glyphs.iter().filter(|g| g.node == inline.id);
+                let glyphs = l.glyphs_of(inline.id);
                 // A position takes the glyph that starts there (so a wrapped
                 // line's first char wins over the previous line's end).
                 let mut ends = vec![];
@@ -678,7 +678,7 @@ fn list_stops(
                 }
                 // Inline code: the texts around it end and start at its box.
                 if let (Inline::Raw(_), Some(r)) = (&inline.kind, l.box_of(inline.id)) {
-                    let line = line_near(l, r);
+                    let line = l.line_near(r);
                     if i > 0 {
                         let offset = per[i - 1].len().saturating_sub(1);
                         let s = stop(block, at(i - 1), offset, r.x, r.y, r.bottom(), line);
@@ -698,7 +698,7 @@ fn list_stops(
                 let Some(r) = l.box_of(inline.id) else {
                     continue;
                 };
-                let line = line_near(l, r);
+                let line = l.line_near(r);
                 if let Inline::Math(row) = &inline.kind {
                     row_stops(block, path.clone(), row, l, line, 1, &mut inner[i]);
                 }
@@ -763,31 +763,6 @@ fn list_stops(
         out.extend(filled.into_iter().flatten());
     }
     out
-}
-
-/// The baseline of the text line a box sits on.
-fn line_near(l: &BlockLayout, r: Rect) -> f64 {
-    let cy = r.y + r.h / 2.0;
-    l.glyphs
-        .iter()
-        .filter(|g| g.rect.y <= cy && cy <= g.rect.bottom())
-        .min_by(|a, b| {
-            let da = (a.rect.x - r.x)
-                .abs()
-                .min((a.rect.right() - r.right()).abs());
-            let db = (b.rect.x - r.x)
-                .abs()
-                .min((b.rect.right() - r.right()).abs());
-            da.total_cmp(&db)
-        })
-        .map_or(
-            if l.glyphs.is_empty() {
-                l.baseline
-            } else {
-                r.bottom()
-            },
-            |g| g.baseline,
-        )
 }
 
 /// A mark over the formula being edited, where the render shows nothing:
@@ -1231,6 +1206,64 @@ mod tests {
         let (src, offset) = block_document(&Around::default(), &snippet, width);
         let doc = compile(&mut world, &src).unwrap();
         raw_layout(&world, &doc.pages()[0], offset).resolve(&map)
+    }
+
+    /// What `BlockLayout::line_near` finds by its index, by scanning every
+    /// glyph (as it did before the index).
+    fn line_near_scanning(l: &BlockLayout, r: Rect) -> f64 {
+        let cy = r.y + r.h / 2.0;
+        let distance = |g: &typst_bridge::GlyphBox| {
+            (g.rect.x - r.x)
+                .abs()
+                .min((g.rect.right() - r.right()).abs())
+        };
+        l.glyphs
+            .iter()
+            .filter(|g| g.rect.y <= cy && cy <= g.rect.bottom())
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .map_or(
+                if l.glyphs.is_empty() {
+                    l.baseline
+                } else {
+                    r.bottom()
+                },
+                |g| g.baseline,
+            )
+    }
+
+    /// The layout's indexes find what a scan finds: each node's box and
+    /// glyphs, and the line under every box, in a wrapped paragraph with
+    /// formulas and in a multi-line display formula.
+    #[test]
+    fn layout_indexes_match_scans() {
+        let mut d = Document::empty();
+        let mut inlines = vec![];
+        for k in 0..12 {
+            inlines.push(d.text(&format!("Some words, then {k} ")));
+            let x = d.ident("x");
+            let two = d.num("2");
+            let sup = d.scripts(vec![x], Some(vec![two]), None);
+            inlines.push(d.math(vec![sup]));
+        }
+        let para = d.paragraph(inlines);
+        let (a, b, br, c) = (
+            d.ident("a"),
+            d.sym("+"),
+            d.node(MathKind::Linebreak),
+            d.ident("c"),
+        );
+        let display = d.display(vec![a, b, br, c]);
+        for block in [para, display] {
+            let l = layout_of(&block, 200.0);
+            assert!(!l.boxes.is_empty());
+            for &(id, r) in &l.boxes {
+                let first = l.boxes.iter().find(|(n, _)| *n == id).map(|(_, r)| *r);
+                assert_eq!(l.box_of(id), first);
+                let scanned: Vec<_> = l.glyphs.iter().filter(|g| g.node == id).collect();
+                assert_eq!(l.glyphs_of(id).collect::<Vec<_>>(), scanned);
+                assert_eq!(l.line_near(r), line_near_scanning(&l, r));
+            }
+        }
     }
 
     /// Code in a formula, open: a stop at every char of its source, in
