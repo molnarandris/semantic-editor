@@ -142,6 +142,9 @@ Learned the hard way (blurry text that Typesetter did not have):
   one paragraph's stops, and the caret alone needs only its own part.
 - `BlockLayout` indexes boxes and glyphs by node and glyphs by line once per render
   (`indexed`): searching them per node made a large lemma's stops quadratic.
+- `raw_layout` finds spans in a table from one walk of the source (`source_nodes`),
+  and `resolve` finds nodes by table (`SpanMap::lookup`): per-span and per-glyph
+  searches were over half of a long lemma's compile time.
 
 ## Typst facts (measured)
 
