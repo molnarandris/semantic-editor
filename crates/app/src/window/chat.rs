@@ -301,6 +301,12 @@ impl ChatPane {
             .vexpand(true)
             .child(&list)
             .build();
+        // The messages at their natural height, not their minimum: a
+        // question's picture can shrink (to fit the width) and would
+        // collapse to its frame once the conversation outgrows the pane.
+        if let Some(viewport) = scroller.child().and_downcast::<gtk::Viewport>() {
+            viewport.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
+        }
         let anchor = Rc::new(RefCell::new(Anchor::End));
         let adj = scroller.vadjustment();
         adj.connect_value_changed(glib::clone!(
