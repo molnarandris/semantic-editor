@@ -291,17 +291,16 @@ pub fn snapshot(doc: &Document) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-/// The project zip of a document: its [`snapshot`], its `history` (if it
-/// has one) and what it keeps beside it (`kept`).
-pub fn to_zip(doc: &Document, history: Option<&History>, kept: &Kept) -> Result<Vec<u8>, String> {
-    let git = history
-        .map(History::entries)
-        .transpose()?
-        .unwrap_or_default();
+/// The project zip of a document: its [`snapshot`], its history (`git`, see
+/// [`History::entries`]) and what it keeps beside it (`kept`).
+pub fn to_zip(doc: &Document, git: &[(String, Vec<u8>)], kept: &Kept) -> Result<Vec<u8>, String> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default();
+    // Git's objects are compressed already.
+    let stored = options.compression_method(zip::CompressionMethod::Stored);
     let mut add = |path: &str, bytes: &[u8]| -> zip::result::ZipResult<()> {
-        zip.start_file(path, options)?;
+        let objects = path.starts_with(&format!("{GIT_DIR}objects/"));
+        zip.start_file(path, if objects { stored } else { options })?;
         zip.write_all(bytes)?;
         Ok(())
     };
@@ -321,7 +320,7 @@ pub fn to_zip(doc: &Document, history: Option<&History>, kept: &Kept) -> Result<
                 add(path, bytes)?;
             }
         }
-        for (path, bytes) in &git {
+        for (path, bytes) in git {
             add(&format!("{GIT_DIR}{path}"), bytes)?;
         }
         Ok::<_, zip::result::ZipError>(())
@@ -552,13 +551,13 @@ mod tests {
         let files = project_files(&doc);
         doc.files.insert("images/unused.svg", b"<svg/>".to_vec());
         doc.files.insert("scratch/scan.png", vec![1, 2]);
-        let history = History::new().unwrap();
+        let mut history = History::new().unwrap();
         history.commit(&snapshot(&doc), "Ada", "Saved").unwrap();
         let kept = Kept {
             chat: Some("[]".into()),
             rules: Some("Write B^L.\n".into()),
         };
-        let zip = to_zip(&doc, Some(&history), &kept).unwrap();
+        let zip = to_zip(&doc, &history.entries().unwrap(), &kept).unwrap();
         let (back, back_history, back_kept) = from_zip(&zip).unwrap();
         assert_eq!(back_kept, kept);
         assert_eq!(
@@ -632,7 +631,7 @@ mod tests {
             end: point(&doc, b2, 3),
         };
         doc.add_remark(anchor, "Both.");
-        let (back, _, _) = from_zip(&to_zip(&doc, None, &Kept::default()).unwrap()).unwrap();
+        let (back, _, _) = from_zip(&to_zip(&doc, &[], &Kept::default()).unwrap()).unwrap();
         let (a, b) = back.remark_range(&back.remarks[0]).unwrap();
         assert_eq!((a.block, a.offset, b.block, b.offset), (b1, 2, b2, 3));
     }
@@ -681,7 +680,7 @@ mod tests {
         let gone = model::NodeId(10_000);
         doc.add_remark(model::Anchor::Block(gone), "Detached.");
         doc.remarks[1].resolved = true;
-        let zip = to_zip(&doc, None, &Kept::default()).unwrap();
+        let zip = to_zip(&doc, &[], &Kept::default()).unwrap();
         let (mut back, _, _) = from_zip(&zip).unwrap();
         assert_eq!(back.remarks.len(), 3);
         let (a, b) = back.remark_range(&back.remarks[0]).unwrap();

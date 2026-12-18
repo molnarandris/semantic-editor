@@ -178,20 +178,25 @@ impl Window {
             *self.history.borrow_mut() = History::new().ok();
         }
         let zip = {
-            let history = self.history.borrow();
-            if let Some(history) = history.as_ref() {
+            let mut history = self.history.borrow_mut();
+            let mut git = vec![];
+            if let Some(history) = history.as_mut() {
                 let snapshot = file::snapshot(&self.editor.document());
                 let message = self.commit_message.take();
                 let message = message.as_deref().unwrap_or("Saved");
                 if let Err(e) = history.commit(&snapshot, &author(), message) {
                     self.toast(&format!("Saved without a new version: {e}"));
                 }
+                match history.entries() {
+                    Ok(entries) => git = entries,
+                    Err(e) => self.toast(&format!("Saved without the versions: {e}")),
+                }
             }
             let kept = file::Kept {
                 chat: self.chat.to_json(),
                 rules: self.chat.paper_rules(),
             };
-            file::to_zip(&self.editor.document(), history.as_ref(), &kept)
+            file::to_zip(&self.editor.document(), &git, &kept)
         };
         match async { write_file(&file, zip?).await }.await {
             Ok(()) => {

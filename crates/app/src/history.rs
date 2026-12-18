@@ -1,12 +1,13 @@
 //! A document's version history: a git repository stored in the `.sem`
-//! zip under `.git/` (one pack, packed refs, a non-bare config, so an
+//! zip under `.git/` (its folder as it is, with a non-bare config, so an
 //! unzipped project is an ordinary git checkout). While a document is open
-//! the repository lives in a private temporary folder. Every save that
+//! the repository lives in a private temporary folder; every
+//! `REPACK_EVERY`th save packs its objects into one pack. Every save that
 //! changes something is a commit on `main`; tags name versions ("arXiv
 //! submission"). No GTK here.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use git2::{ObjectType, Oid, Repository, Signature, Time};
 
@@ -14,8 +15,13 @@ use git2::{ObjectType, Oid, Repository, Signature, Time};
 pub const GIT_DIR: &str = ".git/";
 const BRANCH: &str = "refs/heads/main";
 
+/// How often a save rebuilds the pack: every this many saves.
+const REPACK_EVERY: u32 = 8;
+
 pub struct History {
     repo: Repository,
+    /// Saves since the document was opened (see [`History::repack_due`]).
+    saves: std::cell::Cell<u32>,
     // Deleted (with the repository) when the history is dropped.
     _dir: tempfile::TempDir,
 }
@@ -44,7 +50,11 @@ impl History {
         let mut opts = git2::RepositoryInitOptions::new();
         opts.bare(true).initial_head("main");
         let repo = Repository::init_opts(&git, &opts).map_err(err)?;
-        Ok(Self { repo, _dir: dir })
+        Ok(Self {
+            repo,
+            saves: Default::default(),
+            _dir: dir,
+        })
     }
 
     /// The history stored in a zip: its `.git/` entries (paths without the
@@ -63,7 +73,11 @@ impl History {
             std::fs::write(target, bytes).map_err(err)?;
         }
         let repo = Repository::open_bare(&git).map_err(err)?;
-        Ok(Self { repo, _dir: dir })
+        Ok(Self {
+            repo,
+            saves: Default::default(),
+            _dir: dir,
+        })
     }
 
     /// Commit `files` (path, contents) as the new version, unless they are
@@ -124,47 +138,39 @@ impl History {
         write(&self.repo, &root).map_err(err)
     }
 
-    /// The repository as zip entries (paths under `.git/`, without the
-    /// prefix): one pack of every version and tag, packed refs, `HEAD` and
-    /// a config for a checkout (the unzipped folder is its work tree).
-    pub fn entries(&self) -> Result<Vec<(String, Vec<u8>)>, String> {
-        let mut out = vec![
-            ("HEAD".to_string(), b"ref: refs/heads/main\n".to_vec()),
-            (
-                "config".to_string(),
-                b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n".to_vec(),
-            ),
-        ];
-        let Some(head) = self.head() else {
-            return Ok(out);
+    /// The git folder while the document is open.
+    pub fn dir(&self) -> PathBuf {
+        self.repo.path().to_path_buf()
+    }
+
+    /// Whether this save rebuilds the pack: every [`REPACK_EVERY`]th.
+    pub fn repack_due(&self) -> bool {
+        let saves = self.saves.get() + 1;
+        self.saves.set(saves);
+        saves % REPACK_EVERY == 0
+    }
+
+    /// Delete `files` (what [`repack`] replaced) and open the repository
+    /// again, so it reads the new pack.
+    pub fn remove(&mut self, files: &[PathBuf]) -> Result<(), String> {
+        for file in files {
+            let _ = std::fs::remove_file(file);
+        }
+        self.repo = Repository::open_bare(self.repo.path()).map_err(err)?;
+        Ok(())
+    }
+
+    /// The repository as zip entries, the pack rebuilt first if it is due
+    /// (see [`entries_at`], [`repack`]).
+    pub fn entries(&mut self) -> Result<Vec<(String, Vec<u8>)>, String> {
+        let git = self.dir();
+        let replaced = match self.repack_due() {
+            true => repack(&git)?,
+            false => vec![],
         };
-        let mut refs = vec![(BRANCH.to_string(), head.id())];
-        let mut pack = self.repo.packbuilder().map_err(err)?;
-        let mut walk = self.repo.revwalk().map_err(err)?;
-        walk.push(head.id()).map_err(err)?;
-        for (name, tag) in self.tag_refs()? {
-            walk.push(self.target_of(tag)?).map_err(err)?;
-            pack.insert_object(tag, None).map_err(err)?;
-            refs.push((name, tag));
-        }
-        pack.insert_walk(&mut walk).map_err(err)?;
-        let dir = tempfile::TempDir::new().map_err(err)?;
-        pack.write(dir.path(), 0o644).map_err(err)?;
-        for entry in std::fs::read_dir(dir.path()).map_err(err)? {
-            let path: PathBuf = entry.map_err(err)?.path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            out.push((
-                format!("objects/pack/{name}"),
-                std::fs::read(&path).map_err(err)?,
-            ));
-        }
-        refs.sort();
-        let packed: String = refs
-            .iter()
-            .map(|(name, id)| format!("{id} {name}\n"))
-            .collect();
-        out.push(("packed-refs".to_string(), packed.into_bytes()));
-        Ok(out)
+        let entries = entries_at(&git, &replaced)?;
+        self.remove(&replaced)?;
+        Ok(entries)
     }
 
     /// The tags' refs and tag objects.
@@ -292,6 +298,100 @@ impl History {
     }
 }
 
+/// Pack the objects of the repository at `git` into one new pack:
+/// lossless compression that stores each version of a file as its
+/// changes to another, so small, but slow (every object is compared with
+/// the others). Opens the repository itself, so it can run on another
+/// thread. Returns the files the new pack replaces (the old packs, the
+/// loose objects), for [`History::remove`]; until then they stay.
+pub fn repack(git: &Path) -> Result<Vec<PathBuf>, String> {
+    let objects = git.join("objects");
+    let mut old = vec![];
+    for entry in std::fs::read_dir(&objects).map_err(err)? {
+        let path = entry.map_err(err)?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let loose = name.len() == 2 && name.chars().all(|c| c.is_ascii_hexdigit());
+        if loose || name == "pack" {
+            old.extend(files_in(&path)?);
+        }
+    }
+    let repo = Repository::open_bare(git).map_err(err)?;
+    let Ok(head) = repo.find_reference(BRANCH).and_then(|r| r.peel_to_commit()) else {
+        return Ok(vec![]);
+    };
+    let mut pack = repo.packbuilder().map_err(err)?;
+    let mut walk = repo.revwalk().map_err(err)?;
+    walk.push(head.id()).map_err(err)?;
+    for r in repo.references_glob("refs/tags/*").map_err(err)? {
+        let Some(tag) = r.map_err(err)?.target() else {
+            continue;
+        };
+        let object = repo.find_object(tag, None).map_err(err)?;
+        walk.push(object.peel(ObjectType::Commit).map_err(err)?.id())
+            .map_err(err)?;
+        pack.insert_object(tag, None).map_err(err)?;
+    }
+    pack.insert_walk(&mut walk).map_err(err)?;
+    let new = tempfile::TempDir::new_in(git).map_err(err)?;
+    pack.write(new.path(), 0o644).map_err(err)?;
+    // The index last: git finds a pack by its index.
+    let mut written = files_in(new.path())?;
+    written.sort_by_key(|f| f.extension().is_some_and(|e| e == "idx"));
+    let mut moved = vec![];
+    for file in written {
+        let to = objects
+            .join("pack")
+            .join(file.file_name().unwrap_or_default());
+        std::fs::rename(&file, &to).map_err(err)?;
+        moved.push(to);
+    }
+    old.retain(|f| !moved.contains(f));
+    Ok(old)
+}
+
+/// The repository at `git` as zip entries (paths under `.git/`, without
+/// the prefix): `HEAD`, its refs and objects as they are on disk but the
+/// files in `skip`, and a non-bare config, so the unzipped folder is an
+/// ordinary git checkout.
+pub fn entries_at(git: &Path, skip: &[PathBuf]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = vec![(
+        "config".to_string(),
+        b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n".to_vec(),
+    )];
+    let mut dirs = vec![git.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(err)? {
+            let path = entry.map_err(err)?.path();
+            let Ok(rel) = path.strip_prefix(git) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let top = rel.split('/').next().unwrap_or_default();
+            if !matches!(top, "HEAD" | "packed-refs" | "refs" | "objects") || skip.contains(&path) {
+                continue;
+            }
+            match path.is_dir() {
+                true => dirs.push(path),
+                false => out.push((rel, std::fs::read(&path).map_err(err)?)),
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The files in folder `dir`.
+fn files_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut out = vec![];
+    for entry in std::fs::read_dir(dir).map_err(err)? {
+        let path = entry.map_err(err)?.path();
+        if path.is_file() {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
 /// The lines that differ between `old` and `new`, as a unified diff without
 /// context (hunks only, no file names); empty if they are the same.
 pub fn diff_lines(old: &str, new: &str) -> Result<String, String> {
@@ -374,10 +474,12 @@ mod tests {
         assert_eq!(versions[1].tags, ["arXiv submission"]);
         assert_eq!(h.files_at(first).unwrap(), files("one"));
 
+        // As it is: loose objects, no pack.
+        let mut h = h;
         let entries = h.entries().unwrap();
         let names: Vec<&str> = entries.iter().map(|(p, _)| p.as_str()).collect();
-        assert!(names.contains(&"packed-refs") && names.contains(&"HEAD"));
-        assert_eq!(names.iter().filter(|n| n.ends_with(".pack")).count(), 1);
+        assert!(names.contains(&"HEAD") && names.contains(&"config"));
+        assert!(!names.iter().any(|n| n.ends_with(".pack")));
         let back = History::from_entries(&entries).unwrap();
         assert_eq!(back.versions().unwrap(), versions);
         assert_eq!(back.files_at(second).unwrap(), files("two"));
@@ -388,6 +490,34 @@ mod tests {
             .unwrap();
         assert_eq!(back.versions().unwrap()[0].id, third);
         assert!(back.path().exists());
+    }
+
+    /// Every `REPACK_EVERY`th save packs all objects into one pack, no
+    /// loose ones left; nothing is lost, and commits go on after it.
+    #[test]
+    fn repacks_now_and_then() {
+        let mut h = History::new().unwrap();
+        let first = h.commit(&files("one"), "Ada", "Saved").unwrap().unwrap();
+        h.tag(first, "draft", "Ada").unwrap();
+        for k in 1..REPACK_EVERY {
+            h.commit(&files(&k.to_string()), "Ada", "Saved").unwrap();
+            h.entries().unwrap();
+        }
+        let versions = h.versions().unwrap();
+        let entries = h.entries().unwrap();
+        let objects: Vec<&str> = entries
+            .iter()
+            .map(|(p, _)| p.as_str())
+            .filter(|p| p.starts_with("objects/"))
+            .collect();
+        assert_eq!(objects.len(), 2, "{objects:?}");
+        assert!(objects.iter().all(|p| p.starts_with("objects/pack/")));
+        assert_eq!(h.versions().unwrap(), versions);
+        assert_eq!(h.files_at(first).unwrap(), files("one"));
+        let back = History::from_entries(&entries).unwrap();
+        assert_eq!(back.versions().unwrap(), versions);
+        let next = h.commit(&files("next"), "Ada", "Saved").unwrap().unwrap();
+        assert_eq!(h.versions().unwrap()[0].id, next);
     }
 
     #[test]
