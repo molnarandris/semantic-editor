@@ -69,20 +69,122 @@ pub const NUMBER_LABEL: &str = "sem-number-";
 
 /// `blocks` with a hidden label (see [`NUMBER_LABEL`]) on every heading,
 /// display formula and environment without one, at any depth.
+#[cfg(test)]
 pub fn with_number_labels(blocks: &[BlockNode]) -> Vec<BlockNode> {
-    fn add(blocks: &mut [BlockNode]) {
-        for block in blocks {
-            if block.label.is_empty() && block.kind.labelable() {
-                block.label = format!("{NUMBER_LABEL}{}", block.id.0);
-            }
-            if let Some(body) = block.kind.body_mut() {
-                add(body);
-            }
+    blocks.iter().map(with_number_label).collect()
+}
+
+/// `block` with hidden labels (see [`with_number_labels`]).
+pub fn with_number_label(block: &BlockNode) -> BlockNode {
+    fn add(block: &mut BlockNode) {
+        if block.label.is_empty() && block.kind.labelable() {
+            block.label = format!("{NUMBER_LABEL}{}", block.id.0);
+        }
+        for child in block.kind.body_mut().into_iter().flatten() {
+            add(child);
         }
     }
-    let mut blocks = blocks.to_vec();
-    add(&mut blocks);
+    let mut block = block.clone();
+    add(&mut block);
+    block
+}
+
+/// What a top-level block brings to its own job and to the others' (its
+/// Typst, the labels it defines and references, its code, its
+/// bibliography), made from the block alone: the widget keeps it and makes
+/// it again only for a block an edit changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prepared {
+    snippet: String,
+    map: SpanMap,
+    labels: Vec<(String, String)>,
+    refs: Vec<String>,
+    code: Option<String>,
+    sensitive: bool,
+    bibliography: Option<(String, Vec<String>)>,
+}
+
+/// `block` prepared (see [`Prepared`]) at `place` in its numbered list,
+/// with hidden number labels if `number_labels`.
+pub fn prepare(
+    block: &BlockNode,
+    place: Option<usize>,
+    number_labels: bool,
+    sources: &Sources,
+) -> Prepared {
+    let labelled;
+    let block = if number_labels {
+        labelled = with_number_label(block);
+        &labelled
+    } else {
+        block
+    };
+    let (snippet, map) = serialize_block_open(block, place, sources.open, sources.failed);
+    let mut labels = vec![];
+    labels_in(block, &mut labels);
+    let mut refs = vec![];
+    refs_in(block, &mut refs);
+    let code = code_of(block).map(str::to_string);
+    Prepared {
+        snippet,
+        map,
+        labels,
+        refs,
+        sensitive: code.is_none() && counter_sensitive(block),
+        code,
+        bibliography: bibliography_of(block),
+    }
+}
+
+/// A block's [`Prepared`] as the widget keeps it, with what it was made
+/// at (the block's revision and its place in a list) and whether it held
+/// an open or failed piece then (then it is made again next time).
+pub type PreparedCache = Option<((u64, Option<usize>), bool, Prepared)>;
+
+/// Bring `cache` (one per top-level block of `editor`'s document, with
+/// hidden number labels) up to date: a block is prepared again only when
+/// an edit changed it (its revision), its place in a list moved, or it
+/// holds an open or failed piece (`special`, by index and id: their Typst
+/// shows them).
+pub fn refresh_prepared<'a>(
+    editor: &model::Editor,
+    cache: impl Iterator<Item = &'a mut PreparedCache>,
+    special: impl Fn(usize, NodeId) -> bool,
+    sources: &Sources,
+) {
+    let blocks = &editor.doc().blocks;
+    for (index, ((block, place), cached)) in blocks
+        .iter()
+        .zip(list_places(blocks))
+        .zip(cache)
+        .enumerate()
+    {
+        let special = special(index, block.id);
+        let key = (editor.revision(block.id), place);
+        let current = matches!(cached, Some((k, false, _)) if *k == key);
+        if special || !current {
+            *cached = Some((key, special, prepare(block, place, true, sources)));
+        }
+    }
+}
+
+/// Each block's place in its numbered list (1, 2, …; items are rendered
+/// one by one), none outside one.
+pub fn list_places(blocks: &[BlockNode]) -> Vec<Option<usize>> {
+    let mut number = 0;
     blocks
+        .iter()
+        .map(|block| {
+            number = match block.kind {
+                Block::Item {
+                    kind: ListKind::Numbered,
+                    ..
+                } => number + 1,
+                _ => 0,
+            };
+            (number > 0).then_some(number)
+        })
+        .collect()
 }
 
 /// The block a hidden number label (see [`NUMBER_LABEL`]) is on.
@@ -428,21 +530,13 @@ pub struct Outside {
 /// The labels of `blocks` that references resolve to (defined once and
 /// reported by their block), with their stand-in elements and targets.
 pub fn resolvable(
-    blocks: &[BlockNode],
+    prepared: &[&Prepared],
     submitted: &[Submitted],
 ) -> Vec<(String, String, LabelTarget)> {
-    let defined: Vec<Vec<(String, String)>> = blocks
+    let targets = Targets::new(prepared, submitted, &[]);
+    prepared
         .iter()
-        .map(|b| {
-            let mut v = vec![];
-            labels_in(b, &mut v);
-            v
-        })
-        .collect();
-    let targets = Targets::new(blocks, &defined, submitted, &[]);
-    defined
-        .iter()
-        .flatten()
+        .flat_map(|p| &p.labels)
         .filter_map(|(label, _)| {
             let (_, element, count) = targets.table.get(label.as_str())?;
             let target = targets.reported.get(label.as_str())?;
@@ -515,9 +609,8 @@ pub fn failing_source(doc: &model::Document, id: NodeId) -> Option<String> {
 /// What the document's references and citations point to, for the code
 /// around each block that makes them render as in the whole document.
 struct Targets<'a> {
-    blocks: &'a [BlockNode],
-    /// Per block: the labels it defines, each with its stand-in element.
-    defined: &'a [Vec<(String, String)>],
+    /// Per block: what it defines, references and cites (see [`Prepared`]).
+    prepared: &'a [&'a Prepared],
     /// By label: the block defining it, its stand-in element and how often
     /// it is defined (a reference resolves only to a unique label).
     table: HashMap<&'a str, (usize, &'a str, usize)>,
@@ -536,14 +629,13 @@ struct Targets<'a> {
 
 impl<'a> Targets<'a> {
     fn new(
-        blocks: &'a [BlockNode],
-        defined: &'a [Vec<(String, String)>],
+        prepared: &'a [&'a Prepared],
         submitted: &[Submitted<'a>],
         outside: &'a [Outside],
     ) -> Self {
         let mut table: HashMap<&str, (usize, &str, usize)> = HashMap::new();
-        for (index, labels) in defined.iter().enumerate() {
-            for (label, element) in labels {
+        for (index, p) in prepared.iter().enumerate() {
+            for (label, element) in &p.labels {
                 table.entry(label).or_insert((index, element, 0)).2 += 1;
             }
         }
@@ -555,16 +647,18 @@ impl<'a> Targets<'a> {
                 }
             }
         }
-        let (bibliography, keys) = blocks
+        let (bibliography, keys) = prepared
             .iter()
             .enumerate()
-            .find_map(|(i, b)| bibliography_of(b).map(|(call, keys)| (Some((i, call)), keys)))
+            .find_map(|(i, p)| {
+                let (call, keys) = p.bibliography.clone()?;
+                Some((Some((i, call)), keys))
+            })
             .unwrap_or_default();
-        let cites: Vec<Vec<String>> = blocks
+        let cites: Vec<Vec<String>> = prepared
             .iter()
-            .map(|b| {
-                let mut refs = vec![];
-                refs_in(b, &mut refs);
+            .map(|p| {
+                let mut refs = p.refs.clone();
                 refs.retain(|r| !table.contains_key(r.as_str()) && keys.contains(r));
                 refs
             })
@@ -576,8 +670,7 @@ impl<'a> Targets<'a> {
             }
         }
         Self {
-            blocks,
-            defined,
+            prepared,
             table,
             reported,
             bibliography,
@@ -589,7 +682,11 @@ impl<'a> Targets<'a> {
 
     /// The labels block `index` defines.
     fn own(&self, index: usize) -> Vec<String> {
-        self.defined[index].iter().map(|(l, _)| l.clone()).collect()
+        self.prepared[index]
+            .labels
+            .iter()
+            .map(|(l, _)| l.clone())
+            .collect()
     }
 
     /// The keys block `index` cites, with those of the blocks `copied`
@@ -616,11 +713,14 @@ impl<'a> Targets<'a> {
         cited: &[String],
         around: &mut Around,
     ) {
-        let mut refs = vec![];
-        refs_in(&self.blocks[index], &mut refs);
+        let mut refs = self.prepared[index].refs.clone();
         let mut copy_labels = vec![];
         for &(d, _) in copied {
-            refs_in(&self.blocks[d], &mut refs);
+            for label in &self.prepared[d].refs {
+                if !refs.contains(label) {
+                    refs.push(label.clone());
+                }
+            }
             copy_labels.extend(self.own(d));
         }
         refs.retain(|l| !copy_labels.contains(l));
@@ -682,6 +782,7 @@ impl<'a> Targets<'a> {
 /// top-level block being typed in: its lines are broken greedily
 /// ([`GREEDY_LINES`]) until the caret leaves it; `sources` the nodes whose
 /// source shows.
+#[cfg(test)]
 pub fn stale_blocks_editing(
     blocks: &[BlockNode],
     header: &str,
@@ -691,9 +792,47 @@ pub fn stale_blocks_editing(
     editing: Option<NodeId>,
     sources: Sources,
 ) -> Vec<Job> {
+    let prepared = prepare_all(blocks, false, &sources);
+    let prepared: Vec<&Prepared> = prepared.iter().collect();
     block_jobs(
-        blocks, header, files, show_code, submitted, editing, sources, false,
+        blocks,
+        &prepared,
+        false,
+        header,
+        files,
+        show_code,
+        submitted,
+        editing,
+        sources.outside,
+        false,
     )
+}
+
+/// [`stale_blocks_editing`] from blocks prepared before (see [`Prepared`];
+/// with hidden number labels).
+#[allow(clippy::too_many_arguments)]
+pub fn stale_blocks_prepared(
+    blocks: &[BlockNode],
+    prepared: &[&Prepared],
+    header: &str,
+    files: &model::Files,
+    show_code: bool,
+    submitted: &[Submitted],
+    editing: Option<NodeId>,
+    outside: &[Outside],
+) -> Vec<Job> {
+    block_jobs(
+        blocks, prepared, true, header, files, show_code, submitted, editing, outside, false,
+    )
+}
+
+/// Every block prepared (see [`Prepared`]).
+pub fn prepare_all(blocks: &[BlockNode], number_labels: bool, sources: &Sources) -> Vec<Prepared> {
+    blocks
+        .iter()
+        .zip(list_places(blocks))
+        .map(|(block, place)| prepare(block, place, number_labels, sources))
+        .collect()
 }
 
 /// A job for every block, to see whether they compile (Claude's proposals):
@@ -702,21 +841,36 @@ pub fn stale_blocks_editing(
 /// not its errors).
 pub fn check_jobs(blocks: &[BlockNode], header: &str, sources: Sources) -> Vec<Job> {
     let files = model::Files::default();
-    block_jobs(blocks, header, &files, false, &[], None, sources, true)
+    let prepared = prepare_all(blocks, false, &sources);
+    let prepared: Vec<&Prepared> = prepared.iter().collect();
+    block_jobs(
+        blocks,
+        &prepared,
+        false,
+        header,
+        &files,
+        false,
+        &[],
+        None,
+        sources.outside,
+        true,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 fn block_jobs(
     blocks: &[BlockNode],
+    prepared: &[&Prepared],
+    number_labels: bool,
     header: &str,
     files: &model::Files,
     show_code: bool,
     submitted: &[Submitted],
     editing: Option<NodeId>,
-    sources: Sources,
+    outside: &[Outside],
     every: bool,
 ) -> Vec<Job> {
-    let code: Vec<Option<&str>> = blocks.iter().map(code_of).collect();
+    let code: Vec<Option<&str>> = prepared.iter().map(|p| p.code.as_deref()).collect();
     let all_code: String = code
         .iter()
         .flatten()
@@ -728,28 +882,11 @@ fn block_jobs(
     // Header and code blocks so far.
     let mut context: Arc<str> = header.into();
     let mut jobs = vec![];
-    // Place of a numbered item in its list (items are rendered one by one).
-    let mut number = 0;
-    let defined: Vec<Vec<(String, String)>> = blocks
-        .iter()
-        .map(|b| {
-            let mut v = vec![];
-            labels_in(b, &mut v);
-            v
-        })
-        .collect();
-    let targets = Targets::new(blocks, &defined, submitted, sources.outside);
+    let targets = Targets::new(prepared, submitted, outside);
     // Cited in the blocks before the current one.
     let mut cited_before: Vec<String> = vec![];
     for (index, block) in blocks.iter().enumerate() {
-        number = match block.kind {
-            Block::Item {
-                kind: ListKind::Numbered,
-                ..
-            } => number + 1,
-            _ => 0,
-        };
-        let sensitive = code[index].is_none() && counter_sensitive(block);
+        let sensitive = prepared[index].sensitive;
         let mut around = Around {
             header: context.clone(),
             files: files.clone(),
@@ -784,7 +921,10 @@ fn block_jobs(
         let copied = copied_blocks(blocks, index, &targets.table, submitted);
         let copies: String = copied
             .iter()
-            .map(|&(d, start)| hidden_copy(&blocks[d], start))
+            .map(|&(d, start)| match number_labels {
+                true => hidden_copy(&with_number_label(&blocks[d]), start),
+                false => hidden_copy(&blocks[d], start),
+            })
             .collect();
         around.prefix.insert_str(0, &copies);
         // Labelled blocks (all counter-sensitive) report their targets.
@@ -794,11 +934,10 @@ fn block_jobs(
         let cited = targets.cited(index, &copied);
         targets.add_references(index, &copied, &cited, &mut around);
         targets.add_citations(index, &cited, &mut cited_before, &mut around);
-        let place = (number > 0).then_some(number);
-        let (snippet, map) = serialize_block_open(block, place, sources.open, sources.failed);
+        let Prepared { snippet, map, .. } = prepared[index];
         let prev = submitted.get(index);
         let current =
-            prev.is_some_and(|p| *p.around == around && p.snippet == snippet && *p.map == map);
+            prev.is_some_and(|p| *p.around == around && p.snippet == *snippet && p.map == map);
         if sensitive {
             // Its end, or while it compiles its last known end: the blocks
             // after go ahead (a new block has none: they wait).
@@ -808,8 +947,8 @@ fn block_jobs(
             jobs.push(Job {
                 index,
                 around,
-                snippet,
-                map,
+                snippet: snippet.clone(),
+                map: map.clone(),
                 persist: !every && editing != Some(block.id),
                 start,
             });
@@ -1312,7 +1451,9 @@ mod tests {
         );
 
         // A remark's text refers to these labels: with their numbers here.
-        let outside: Vec<Outside> = resolvable(&d.blocks, &submitted(&views))
+        let prepared = prepare_all(&d.blocks, false, &Sources::default());
+        let prepared: Vec<&Prepared> = prepared.iter().collect();
+        let outside: Vec<Outside> = resolvable(&prepared, &submitted(&views))
             .into_iter()
             .map(|(label, element, target)| Outside {
                 label,
@@ -2042,5 +2183,52 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Blocks prepared again only when an edit changed them give what
+    /// preparing every block gives, over random typing, Enter, Backspace,
+    /// undo and redo in a paper with a lemma, a list, labels and references.
+    #[test]
+    fn prepared_follow_edits() {
+        let source = "= Intro <sec:intro>\n\nSee @lem:a and $x^2$.\n\n\
+                      #lemma[Let $a = b$.\n\nThen $ c = d $ <eq:c>] <lem:a>\n\n\
+                      + one\n+ two\n\nBy @eq:c.\n";
+        let mut e = Editor::new(typst_bridge::import_typ(source));
+        let mut kept: HashMap<NodeId, PreparedCache> = HashMap::new();
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        let sources = Sources::default();
+        for step in 0..400 {
+            let blocks = &e.doc().blocks;
+            let block = blocks[below(blocks.len())].clone();
+            let positions = e.doc().positions(&block);
+            if let Some(p) = positions.get(below(positions.len())) {
+                e.set_caret(p.clone());
+            }
+            match below(9) {
+                0 => _ = e.enter(),
+                1 | 2 => _ = e.backspace(),
+                3 => _ = e.undo(),
+                4 => _ = e.redo(),
+                _ => _ = e.insert_text(["a", " ", "x", "@", "+ ", "$"][below(6)]),
+            }
+            let blocks = &e.doc().blocks;
+            let mut cache: Vec<PreparedCache> = blocks
+                .iter()
+                .map(|b| kept.remove(&b.id).flatten())
+                .collect();
+            refresh_prepared(&e, cache.iter_mut(), |_, _| false, &sources);
+            for ((block, place), cached) in blocks.iter().zip(list_places(blocks)).zip(&cache) {
+                let fresh = prepare(block, place, true, &sources);
+                assert_eq!(cached.as_ref().map(|c| &c.2), Some(&fresh), "step {step}");
+            }
+            kept = blocks.iter().map(|b| b.id).zip(cache).collect();
+        }
+        assert!(e.edits() > 150, "only {} edits", e.edits());
     }
 }

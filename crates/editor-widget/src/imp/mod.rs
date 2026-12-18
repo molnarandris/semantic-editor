@@ -94,6 +94,8 @@ struct BlockView {
     broken: Option<u64>,
     /// Caret stops from the block and its layout; reset when either changes.
     stops: OnceCell<Rc<[Stop]>>,
+    /// The block prepared for its job (see `jobs::PreparedCache`).
+    prepared: jobs::PreparedCache,
     /// Space to the next block, pt: what Typst puts between the two (see
     /// `refresh_gaps`).
     gap: f64,
@@ -131,6 +133,7 @@ impl BlockView {
             error: None,
             broken: None,
             stops: OnceCell::new(),
+            prepared: None,
             gap: BLOCK_SPACING_PT,
         }
     }

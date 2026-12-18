@@ -39,17 +39,33 @@ impl SemEditor {
         let definitions: Arc<str> = jobs::definitions(ed.doc()).into();
         // Pieces edited since they failed are tried again, and all of them
         // when the definitions changed (the header defines what they call).
-        let failed: Vec<NodeId> = {
+        let (failed, failed_blocks): (Vec<NodeId>, Vec<NodeId>) = {
             let mut failed = self.failed.borrow_mut();
             failed.retain(|&id, f| {
                 *f.definitions == *definitions
                     && jobs::failing_source(ed.doc(), id).as_ref() == Some(&f.source)
             });
-            failed.keys().copied().collect()
+            failed.iter().map(|(&id, f)| (id, f.block)).unzip()
         };
         // The code piece and the `attach` calls the caret is in.
         let mut open = ed.open_calls();
         open.extend(ed.open_code());
+        // Blocks prepared again: those edits changed (see
+        // `jobs::refresh_prepared`).
+        let caret_block = (!open.is_empty())
+            .then(|| ed.doc().top_index(ed.caret().block))
+            .flatten();
+        let sources = jobs::Sources {
+            open: &open,
+            failed: &failed,
+            outside: &[],
+        };
+        jobs::refresh_prepared(
+            &ed,
+            views.iter_mut().map(|v| &mut v.prepared),
+            |index, id| caret_block == Some(index) || failed_blocks.contains(&id),
+            &sources,
+        );
         let jobs = {
             let submitted: Vec<_> = views
                 .iter()
@@ -65,18 +81,19 @@ impl SemEditor {
                 .collect();
             // Unlabelled numbered blocks report their numbers too (for
             // references by number).
-            jobs::stale_blocks_editing(
-                &jobs::with_number_labels(&ed.doc().blocks),
+            let prepared: Vec<&jobs::Prepared> = views
+                .iter()
+                .filter_map(|v| v.prepared.as_ref().map(|(_, _, p)| p))
+                .collect();
+            jobs::stale_blocks_prepared(
+                &ed.doc().blocks,
+                &prepared,
                 &ed.doc().header,
                 &ed.doc().files,
                 self.show_code.get(),
                 &submitted,
                 self.editing.get(),
-                jobs::Sources {
-                    open: &open,
-                    failed: &failed,
-                    outside: &self.outside.borrow(),
-                },
+                &self.outside.borrow(),
             )
         };
         for job in jobs {
@@ -141,7 +158,18 @@ impl SemEditor {
         };
         // Unlabelled numbered blocks too, by their hidden labels: Claude
         // refers to them so in an answer.
-        jobs::resolvable(&jobs::with_number_labels(&ed.doc().blocks), &submitted)
+        let fresh;
+        let prepared: Vec<&jobs::Prepared> = match views.iter().all(|v| v.prepared.is_some()) {
+            true => views
+                .iter()
+                .filter_map(|v| v.prepared.as_ref().map(|(_, _, p)| p))
+                .collect(),
+            false => {
+                fresh = jobs::prepare_all(&ed.doc().blocks, true, &jobs::Sources::default());
+                fresh.iter().collect()
+            }
+        };
+        jobs::resolvable(&prepared, &submitted)
             .into_iter()
             .map(|(label, element, target)| jobs::Outside {
                 kind: kind(&label).unwrap_or_default(),
